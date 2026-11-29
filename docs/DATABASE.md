@@ -1,6 +1,6 @@
 # PostgreSQL phục vụ snapshot và event demo
 
-ERD theo [migration thực tế](../src/recommender/api/migrations/001_initial_schema.sql). Bảy bảng nghiệp vụ cộng bảng kỹ thuật `schema_migrations`. Catalog được phiên bản hóa; product ID có thể xuất hiện trong nhiều run.
+ERD theo [migration gốc](../src/recommender/api/migrations/001_initial_schema.sql) và [migration đơn hàng](../src/recommender/api/migrations/002_demo_orders.sql). Chín bảng nghiệp vụ cộng bảng kỹ thuật `schema_migrations`. Catalog được phiên bản hóa; product ID có thể xuất hiện trong nhiều run.
 
 ```mermaid
 erDiagram
@@ -10,6 +10,9 @@ erDiagram
     BATCH_RUNS ||--o{ SEEN_PRODUCTS : run_id
     BATCH_RUNS ||--o{ ASSOCIATION_RULES : run_id
     PRODUCTS ||--o{ EVENTS : "catalog_run_id + product_id"
+    BATCH_RUNS ||--o{ ORDERS : catalog_run_id
+    ORDERS ||--|{ ORDER_ITEMS : order_id
+    PRODUCTS ||--o{ ORDER_ITEMS : "catalog_run_id + product_id"
     PRODUCTS ||--o{ RECOMMENDATION_ITEMS : "run_id + product_id"
     PRODUCTS ||--o{ SEEN_PRODUCTS : "run_id + product_id"
     PRODUCTS ||--o{ ASSOCIATION_RULES : "run_id + consequent_id"
@@ -57,6 +60,20 @@ erDiagram
         timestamptz event_at
         timestamptz received_at
     }
+    ORDERS {
+        uuid order_id PK
+        text user_id
+        text session_id
+        text cart_id UK
+        text catalog_run_id FK
+        text status "completed"
+        timestamptz created_at
+    }
+    ORDER_ITEMS {
+        uuid order_id PK,FK
+        text catalog_run_id FK
+        text product_id PK,FK
+    }
     RECOMMENDATION_ITEMS {
         text run_id PK,FK
         text kind PK
@@ -85,4 +102,4 @@ erDiagram
 
 Importer khóa singleton, nạp bốn bảng và đổi con trỏ cùng transaction. API đọc REPEATABLE READ; event ghi READ COMMITTED với advisory lock UUID rồi session/cart theo thứ tự cố định. API không sửa payload đã tồn tại. Chưa có chính sách xóa snapshot/log tự động; FK giữ catalog đang được tham chiếu.
 
-Raw click số lượng lớn ở Kafka → Bronze MinIO, không nhập toàn bộ vào PostgreSQL. PostgreSQL chứa snapshot phục vụ và event demo tương tác website. [Kiến trúc đầy đủ](ARCHITECTURE.md) · [Chạy demo](DEMO.md).
+Raw event số lượng lớn ở Kafka → Bronze MinIO, không nhập toàn bộ vào PostgreSQL. PostgreSQL chứa snapshot phục vụ, event demo tương tác website và đơn hàng demo. [Kiến trúc đầy đủ](ARCHITECTURE.md) · [Chạy demo](DEMO.md).

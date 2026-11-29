@@ -37,6 +37,8 @@ def post_event(request: Request, event: EventCreate, response: Response):
         if _existing(conn, event):
             retry = True
         else:
+            if event.event_type in {"click", "purchase"}:
+                raise error(422, "VALIDATION_ERROR", "Chỉ gửi view/add_to_cart; purchase được tạo khi đặt hàng")
             run = active_run(conn)
             if not conn.execute(
                 "SELECT 1 FROM products WHERE run_id=%s AND product_id=%s",
@@ -52,6 +54,10 @@ def post_event(request: Request, event: EventCreate, response: Response):
                 conn.execute(
                     "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (key,)
                 )
+            if event.cart_id and conn.execute(
+                "SELECT 1 FROM orders WHERE cart_id=%s LIMIT 1", (event.cart_id,)
+            ).fetchone():
+                raise error(409, "ORDER_ID_CONFLICT", "Giỏ đã đặt hàng; hãy tạo giỏ mới")
             if conn.execute(
                 "SELECT 1 FROM events WHERE session_id=%s AND user_id<>%s LIMIT 1",
                 (event.session_id, event.user_id),

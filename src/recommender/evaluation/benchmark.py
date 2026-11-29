@@ -184,11 +184,11 @@ def prepare_window(
 def relevance_labels(
     eval_events: DataFrame, window: WindowData
 ) -> tuple[dict[str, set[str]], dict[str, int]]:
-    """``R_u``: sản phẩm click/add_to_cart thuộc ``C_t`` và chưa có trong ``H_u`` (mục 4)."""
+    """``R_u``: add_to_cart/purchase (hoặc click cũ) trong ``C_t`` ngoài ``H_u``."""
     from pyspark.sql import functions as F
 
     rows = (
-        eval_events.where(F.col("event_type").isin("click", "add_to_cart"))
+        eval_events.where(F.col("event_type").isin("click", "add_to_cart", "purchase"))
         .select("user_id", "product_id")
         .distinct()
         .collect()
@@ -617,7 +617,7 @@ def run_benchmark(
         "k": DEFAULT_K,
         "candidate_limit": CANDIDATE_LIMIT,
         "candidate_policy": "C_t minus H_u, filtered before top-k; popularity fallback after primary",
-        "relevance": "click or add_to_cart in window, in C_t, not in H_u",
+        "relevance": "add_to_cart or purchase (legacy click) in window, in C_t, not in H_u",
         "grids": {
             "als": [p.as_dict() for p in als_grid],
             "mmr_lambda": list(lambdas),

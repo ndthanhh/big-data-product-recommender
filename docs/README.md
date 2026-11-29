@@ -241,7 +241,7 @@ powershell -ExecutionPolicy Bypass -File scripts/start_continuous_stream.ps1 -Ra
 powershell -ExecutionPolicy Bypass -File scripts/stop_continuous_stream.ps1
 ```
 
-Worker chạy producer và consumer cùng một tiến trình. Script stop kiểm tra PID, executable và thời điểm tạo, gửi tín hiệu qua file local rồi chờ consumer ghi nốt batch. Nếu worker lỗi, tiến trình trả mã lỗi và ghi vào stream_error.log. Log stream.log và file PID ở thư mục gốc được bỏ qua bởi Git.
+Worker chạy producer và consumer cùng một tiến trình. Cấu hình hiện tại còn tạo một user sau mỗi 10 phút và retrain sau mỗi 6 giờ; hướng dẫn vận hành ở [CONTINUOUS_CAMPAIGN.md](CONTINUOUS_CAMPAIGN.md). Script stop kiểm tra PID, executable và thời điểm tạo, gửi tín hiệu qua file local rồi chờ consumer ghi nốt batch. Nếu worker lỗi, tiến trình trả mã lỗi và ghi vào stream_error.log. Log stream.log và file PID ở thư mục gốc được bỏ qua bởi Git.
 
 Image minio/mc của service khởi tạo hiện không tải được trên máy kiểm tra. Lệnh trên bật ba service chính, consumer tự tạo bucket bronze khi ghi batch đầu tiên. Thư viện MinIO của dự án thực hiện các thao tác đồng bộ dữ liệu.
 

@@ -19,7 +19,7 @@ def event(**changes):
             user_id="u1",
             session_id="s1",
             product_id="fixture:a",
-            event_type="click",
+            event_type="view",
             event_at="2026-11-25T10:00:00Z",
             source="demo",
             cart_id=None,
@@ -79,7 +79,7 @@ def test_event_idempotency_conflict_and_retry_after_switch(client, db_url, tmp_p
     )
     assert (
         client.post(
-            "/api/v1/events", json={**payload, "event_type": "view"}
+            "/api/v1/events", json={**payload, "event_type": "add_to_cart", "cart_id": "c1"}
         ).status_code
         == 409
     )
@@ -125,6 +125,7 @@ def test_bad_events_and_missing_product(client):
     for changes, status in [
         ({"source": "synthetic"}, 422),
         ({"event_type": "add_to_cart"}, 422),
+        ({"event_type": "click"}, 422),
         ({"extra": 1}, 422),
         ({"product_id": "fixture:missing"}, 404),
     ]:

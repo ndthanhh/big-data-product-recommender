@@ -3,6 +3,8 @@
 
 ---
 
+**Cập nhật 29/11/2026:** giao diện mua sắm chính dùng React 19 + TypeScript + Vite, mã ở `frontend/`, cổng 5173. Streamlit giữ lại để đối chiếu. Xem [REACT_FRONTEND.md](REACT_FRONTEND.md).
+
 ## 1. Sơ đồ Tổng quan Tech Stack theo Tầng Kiến trúc
 
 Dự án áp dụng kiến trúc phân tầng chuẩn của một hệ thống dữ liệu lớn phục vụ thực tế (Big Data & Machine Learning Serving System), phân tách rõ ràng giữa **Lõi Xử lý Batch Phân tán (Offline Pipeline)** và **Tầng Phục vụ Thời gian thực (Online Serving & UI)**:
@@ -41,7 +43,7 @@ flowchart TB
     end
 
     subgraph Layer6["6. Tầng Giao diện Người dùng (Presentation / UI Layer)"]
-        Streamlit["Streamlit 1.40+<br>(Interactive Web Demo & Session State)"]
+        Streamlit["React 19 + TypeScript<br>(Vite / Browser State)"]
     end
 
     subgraph Layer7["7. Tầng Đảm bảo Chất lượng & DevOps (DevOps & QA Layer)"]
@@ -168,7 +170,7 @@ Lưu trữ catalog sản phẩm phục vụ, tiếp nhận sự kiện tương t
 ### 2.5. Cơ chế Thu thập & Lưu trữ Hành vi Người dùng (Clickstream / Event Store)
 
 #### Vai trò trong hệ thống
-Tiếp nhận, kiểm tra tính toàn vẹn (idempotency, schema) và lưu trữ mọi hành vi tương tác của người dùng (`view`, `click`, `add_to_cart`) ở cả hai cấp độ: **Thời gian thực tức thì (Online Serving)** và **Lưu trữ phân tích dài hạn (Data Lake)**.
+Tiếp nhận, kiểm tra tính toàn vẹn (idempotency, schema) và lưu trữ hành vi mới (`view`, `add_to_cart`, `purchase`) ở cả hai cấp độ: **Thời gian thực tức thì (Online Serving)** và **Lưu trữ phân tích dài hạn (Data Lake)**. `click` chỉ còn trong dữ liệu lịch sử.
 
 #### Kiến trúc Lưu trữ Hành vi Hai Cấp (Dual-Tier Storage Architecture)
 Hệ thống **không bỏ sót bất kỳ hành vi nào** mà phân chia việc lưu trữ làm 2 tầng có vai trò rõ ràng:
@@ -230,24 +232,15 @@ Cung cấp cổng giao tiếp RESTful API v1 phục vụ dữ liệu catalog, ti
 
 ---
 
-### 2.7. Tầng Giao diện Người dùng Demo: **Streamlit**
+### 2.7. Tầng giao diện React và TypeScript
 
-#### Vai trò trong hệ thống
-Website thương mại điện tử demo tương tác trực quan cho phép người dùng lướt xem sản phẩm, click, thêm vào giỏ hàng và quan sát trực tiếp kết quả của 3 khối gợi ý.
+React đảm nhiệm danh mục, tìm kiếm/lọc, chi tiết, giỏ và ba nhóm gợi ý. Vite cung cấp dev server, proxy `/api` tới FastAPI và build production. TypeScript mô tả hợp đồng Product/Event/Recommendation, các dependency được chốt bằng package-lock.json.
 
-#### Lý do lựa chọn
-1. **Tối ưu hóa thời gian phát triển (Rapid Prototyping)**: Viết 100% bằng Python, tạo giao diện web hoàn chỉnh với các thành phần hiện đại (card sản phẩm, nút bấm, giỏ hàng, bảng số liệu) chỉ trong vài trăm dòng code.
-2. **Quản lý phiên tương tác trực quan (`st.session_state`)**: Duy trì trạng thái người dùng (`user_id`), mã phiên (`session_id`) và giỏ hàng (`cart_id`) ổn định giữa các lượt tải trang; dễ dàng chuyển đổi giữa các tài khoản demo (User có lịch sử tương tác vs User mới cold-start).
-3. **Tách biệt hoàn toàn logic (Decoupled Architecture)**: Streamlit chỉ đóng vai trò Client gọi HTTP request sang FastAPI, tuyệt đối không truy cập trực tiếp DB hay Spark, mô phỏng đúng kiến trúc hệ thống phân tán thực tế.
+Ảnh dùng img và lazy loading, tải trực tiếp từ nguồn. Thêm giỏ cập nhật state trình duyệt ngay và gửi event ở nền. Metadata gợi ý được tải song song, cache theo run_id; chỉ tải nhóm của trang đang mở. FastAPI và pipeline tiếp tục đảm nhiệm truy vấn, xếp hạng phiên và huấn luyện.
 
-#### So sánh với các giải pháp giao diện khác
+Session/cart và hàng đợi lưu trong sessionStorage riêng từng tab. Event chỉ sinh từ thao tác người dùng; retry giữ UUID. Test với React StrictMode kiểm tra không tạo log trùng do render hoặc effect chạy lại. React và Streamlit có nút đặt hàng demo; FastAPI ghi `orders`, `order_items` và `purchase` trong PostgreSQL. Giao diện chưa triển khai xác thực hoặc thanh toán.
 
-| Công nghệ | Thời gian phát triển | Độ tùy biến giao diện | Phù hợp cho đồ án Data/AI | Đánh giá |
-| :--- | :--- | :--- | :--- | :--- |
-| **Streamlit (Được chọn)** | **Rất nhanh (1–2 ngày)** | Khá tốt, hiện đại | **100% phù hợp** | **Lựa chọn tối ưu nhất để tập trung nguồn lực vào Big Data** |
-| **React / Next.js** | Rất lâu (1–2 tuần) | Cực cao | Thừa thãi so với mục tiêu môn học | Tốn quá nhiều thời gian viết Frontend, làm giảm thời gian cho Data/ML |
-| **Gradio** | Rất nhanh | Kém, bố cục dạng form/chat | Thích hợp cho GenAI/NLP | Khó dựng giao diện mua sắm phân trang và giỏ hàng phức tạp |
-| **Dash (Plotly)** | Trung bình | Tốt cho dashboard | Thích hợp cho biểu đồ BI | Cơ chế callback phức tạp khi quản lý trạng thái mua hàng nhiều bước |
+Streamlit trong src/recommender/ui là phiên bản trước để đối chiếu. Chuyển React nhằm quản lý cập nhật giao diện và dữ liệu độc lập; các số đo API/fixture trước đây chưa phải benchmark frontend mới. Hướng dẫn lệnh chạy và giới hạn nằm trong [REACT_FRONTEND.md](REACT_FRONTEND.md).
 
 ---
 

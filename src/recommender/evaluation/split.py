@@ -121,7 +121,7 @@ def split_events(events: DataFrame, config: SplitConfig | None = None) -> SplitR
             "event_time_max": iso_z(stats["tmax"]) if stats["tmax"] else None,
             "by_type": {
                 t: sum(v for (p, tt, _), v in by_part.items() if p == part and tt == t)
-                for t in ("view", "click", "add_to_cart")
+                for t in ("view", "add_to_cart", "purchase", "click")
             },
             "by_source": {
                 s: sum(v for (p, _, ss), v in by_part.items() if p == part and ss == s)
@@ -132,7 +132,7 @@ def split_events(events: DataFrame, config: SplitConfig | None = None) -> SplitR
         F.count(F.lit(1)).alias("events"),
         F.countDistinct("user_id").alias("users"),
         F.sum(
-            F.when(F.col("event_type").isin("click", "add_to_cart"), 1).otherwise(0)
+            F.when(F.col("event_type").isin("click", "add_to_cart", "purchase"), 1).otherwise(0)
         ).alias("label_events"),
     ).first()
     summary = {

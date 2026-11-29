@@ -1,6 +1,10 @@
 # Hệ thống gợi ý sản phẩm dựa trên hành vi người dùng
 
-Tiểu luận Dữ liệu lớn của **Nhóm 1 — Nguyễn Đức Thành và Phan Văn Pháp**. Dự án xây dựng một website mua sắm demo sử dụng lượt xem, click và thêm giỏ để gợi ý sản phẩm. Dữ liệu đi qua Data Lake ba lớp, được xử lý bằng PySpark và được phục vụ bằng PostgreSQL, FastAPI, Streamlit.
+Tiểu luận Dữ liệu lớn của **Nhóm 1 — Nguyễn Đức Thành và Phan Văn Pháp**. Dự án xây dựng một website mua sắm demo sử dụng lượt xem, thêm giỏ và đặt hàng để gợi ý sản phẩm. Dữ liệu đi qua Data Lake ba lớp, được xử lý bằng PySpark và được phục vụ bằng PostgreSQL, FastAPI và React.
+
+**Giao diện chính từ 29/11/2026:** React + TypeScript trong `frontend/`, mở tại **http://localhost:5173**. Bật FastAPI ở 8000, rồi chạy `npm ci` và `npm run dev` trong `frontend/`. [Hướng dẫn React, build và retry event](docs/REACT_FRONTEND.md). Streamlit ở cổng 8501 là giao diện cũ để đối chiếu.
+
+Teammate có thể chạy bản demo theo từng bước trong [TEAMMATE_RUN.md](docs/TEAMMATE_RUN.md).
 
 ## Phạm vi và trạng thái
 
@@ -10,7 +14,7 @@ Tiểu luận Dữ liệu lớn của **Nhóm 1 — Nguyễn Đức Thành và P
 | Trang chi tiết | Sản phẩm thay thế | TF-IDF và cosine similarity, chỉ trong cùng `category_id`, loại sản phẩm gốc. |
 | Giỏ hàng | Thường thêm cùng | FP-Growth trên tập sản phẩm của giỏ; lọc sản phẩm đã có và áp dụng quy tắc tương thích khi có đủ thông số. |
 
-Mô hình dài hạn được cập nhật theo batch. Trong một phiên, API kết hợp kết quả batch với các tương tác vừa commit để thay đổi thứ tự gợi ý mà không train lại ALS. Trọng số v1 cố định: `view=1`, `click=2`, `add_to_cart=4`.
+Mô hình dài hạn được cập nhật theo batch. Trong một phiên, API kết hợp kết quả batch với các tương tác vừa commit để thay đổi thứ tự gợi ý mà không train lại ALS. Từ phiên bản hành vi mới: mở chi tiết `view=1`, thêm giỏ `add_to_cart=3`, đặt hàng hoàn tất `purchase=5`. `click=2` chỉ được đọc để tương thích lịch sử.
 
 **Trạng thái trước tích hợp 25/11/2026.** Phần ứng dụng của Thành đã có migration PostgreSQL, importer Gold nguyên tử, FP-Growth, đủ 7 route FastAPI, gợi ý phiên, exporter và Streamlit. Toàn bộ 450 tests pass với PostgreSQL/Spark thật; browser demo và benchmark 400 request đã chạy bằng fixture 5 sản phẩm. Catalog/Bronze có 1.000 sản phẩm và khoảng 120 nghìn events; ETL/Gold/model/metric thật của Pháp và nghiệm thu trên máy thứ hai còn chờ. [Chạy demo ngay](docs/DEMO.md) · [Báo cáo phần Thành](docs/THANH_REPORT.md) · [ERD](docs/DATABASE.md).
 
@@ -22,7 +26,7 @@ Mô hình dài hạn được cập nhật theo batch. Trong một phiên, API k
 flowchart LR
     Catalog[Catalog từ nguồn được phép] --> Bronze[Bronze: JSONL]
     Generator[Faker / NumPy: hành vi mô phỏng] --> Bronze
-    UI[Streamlit UI] -->|Đọc dữ liệu và ghi event| API[FastAPI]
+    UI[React / TypeScript] -->|Đọc dữ liệu và ghi event| API[FastAPI]
     API -->|Event bất biến| DB[(PostgreSQL)]
     DB -->|Xuất log demo| Bronze
     Bronze -->|ETL PySpark| Silver[Silver: Parquet sạch]
@@ -114,7 +118,8 @@ big-data/
 │   ├── ranking/             # Popularity, TF-IDF, ALS, FP-Growth, MMR, session
 │   ├── evaluation/          # Chia tập và benchmark
 │   ├── api/                 # FastAPI và PostgreSQL
-│   └── ui/                  # Streamlit
+│   └── ui/                  # Streamlit cũ để đối chiếu
+frontend/                    # React + TypeScript + Vite
 └── tests/
     └── fixtures/            # Vị trí cho fixture nhỏ từ T02
 ```

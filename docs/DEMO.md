@@ -37,7 +37,7 @@ Mở [website demo](http://127.0.0.1:8501) và [OpenAPI](http://127.0.0.1:8000/d
 ## 3. Kịch bản đã kiểm tra
 
 1. Chọn user `u1`, tắt cập nhật phiên: Dành cho bạn bắt đầu B, C, rồi fallback D/E; A đã seen.
-2. Bật cập nhật theo phiên, mở Product A. UI gửi một click và một view với hai UUID. Gợi ý cá nhân hóa chuyển C lên trước B trong cùng `fixture_demo`; batch không train lại.
+2. Bật cập nhật theo phiên, mở Product A. UI gửi một `view` với một UUID. Gợi ý cá nhân hóa có thể đổi thứ tự trong cùng snapshot; batch không train lại cho mỗi thao tác.
 3. Chọn tab Đang xem: Product A, ảnh fallback và Sản phẩm thay thế C.
 4. Thêm A vào giỏ, sang Giỏ hàng: có A và Thường thêm cùng D. Xem [ảnh browser thật](demo/cart-fixture.jpg).
 5. Đổi user thành mã mới: tạo session/cart mới, nhận popularity. Đổi toggle/tab hoặc rerun không sinh thêm event.

@@ -226,6 +226,16 @@ def test_gold_base_weights_baskets_and_seen(spark, lake) -> None:
                 event_at="2026-10-30T00:00:00Z",
             )
         ),
+        json.dumps(
+            _event(
+                306,
+                user_id="u_w",
+                session_id="s_w",
+                event_type="purchase",
+                cart_id="c_w",
+                event_at="2026-10-21T00:04:00Z",
+            )
+        ),
     ]
     _append(lake, "events", lines)
     result = run_etl(spark, lake)
@@ -239,9 +249,9 @@ def test_gold_base_weights_baskets_and_seen(spark, lake) -> None:
         for r in build_interactions(events, catalog, "run_t", start, end).collect()
     }
     row = inter[("u_w", "fixture:p001")]
-    assert row["interaction_weight"] == 1 + 2 + 4
+    assert row["interaction_weight"] == 1 + 2 + 3 + 5
     assert row["run_id"] == "run_t"
-    assert inter[("u_w", "fixture:p002")]["interaction_weight"] == 4
+    assert inter[("u_w", "fixture:p002")]["interaction_weight"] == 3
     assert ("u_w", "fixture:p003") not in inter  # sau thời điểm kết thúc cửa sổ
 
     basket = (

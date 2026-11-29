@@ -79,16 +79,16 @@ def test_stream_reproducible_funnels_preferences_and_ownership(
             profile.secondary_interest,
         )
         previous = funnels.setdefault((event.session_id, event.product_id), set())
-        if event.event_type == "click":
-            assert "view" in previous
         if event.event_type == "add_to_cart":
-            assert {"view", "click"} <= previous
+            assert "view" in previous
             assert carts.setdefault(
                 event.cart_id, (event.user_id, event.session_id)
             ) == (event.user_id, event.session_id)
+        if event.event_type == "purchase":
+            assert {"view", "add_to_cart"} <= previous
         previous.add(event.event_type)
     assert hits / len(events) > 0.8
-    assert {e.event_type for e in events} == {"view", "click", "add_to_cart"}
+    assert {e.event_type for e in events} == {"view", "add_to_cart", "purchase"}
 
 
 def test_producer_dry_run_never_connects(

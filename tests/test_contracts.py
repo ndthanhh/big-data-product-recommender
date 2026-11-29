@@ -122,7 +122,7 @@ def test_offline_fixtures_and_identity_integrity() -> None:
     assert len(catalog) == len(products)
     assert len({event.event_id for event in events}) == len(events)
     assert {event.product_id for event in events} <= catalog
-    assert {event.event_type for event in events} == set(EVENT_WEIGHTS)
+    assert {event.event_type for event in events} == {"view", "click", "add_to_cart"}  # archived v1 fixture
     assert {event.source for event in events} == {"synthetic", "demo"}
     assert all(UUID(event.event_id).version == 4 for event in events)
 
@@ -146,8 +146,8 @@ def test_offline_fixtures_and_identity_integrity() -> None:
         for event in events
         if event.user_id == "u_fixture_001" and event.product_id == "fixture:p001"
     )
-    assert sum(counts[kind] * weight for kind, weight in EVENT_WEIGHTS.items()) == 7
-    assert EVENT_WEIGHTS == {"view": 1, "click": 2, "add_to_cart": 4}
+    assert sum(counts[kind] * weight for kind, weight in EVENT_WEIGHTS.items()) + counts["click"] * 2 == 6
+    assert EVENT_WEIGHTS == {"view": 1, "add_to_cart": 3, "purchase": 5}
     times = [event.event_at for event in events]
     assert min(times) < datetime(2026, 10, 25, tzinfo=UTC) < max(times)
     assert max(times) >= datetime(2026, 11, 1, tzinfo=UTC)

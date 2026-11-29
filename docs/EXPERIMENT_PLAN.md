@@ -8,7 +8,7 @@ Thực nghiệm trả lời bốn câu hỏi: ALS có cải thiện gợi ý cá
 
 T01 chốt thiết kế, công thức và giao thức đo. T07/T12 thực hiện benchmark và lưu kết quả; tài liệu này không điền số liệu chưa đo. B phụ trách chất lượng và batch, A phụ trách API/UI theo [PLAN.md](../PLAN.md). Dữ liệu mô phỏng cho phép kiểm tra pipeline và các giả định sinh dữ liệu; không được suy rộng trực tiếp thành hiệu quả với người mua thật.
 
-Mọi phương án so sánh dùng cùng `dataset_version`, hai cutoff UTC, catalog có sẵn ở thời điểm dự đoán, relevance, tập user và bộ lọc. Trọng số cố định `view=1`, `click=2`, `add_to_cart=4`. Khóa cấu hình sau validation rồi mới mở kết quả test.
+Mọi phương án so sánh dùng cùng `dataset_version`, hai cutoff UTC, catalog có sẵn ở thời điểm dự đoán, relevance, tập user và bộ lọc. Với dữ liệu mới, trọng số cố định `view=1`, `add_to_cart=3`, `purchase=5`; `click=2` chỉ cho lịch sử. Khi so sánh trước/sau chuyển đổi, phải ghi rõ cửa sổ học và phiên bản bộ sinh. Khóa cấu hình sau validation rồi mới mở kết quả test.
 
 ## 2. Dữ liệu và phiên bản
 
@@ -48,7 +48,7 @@ Silver giữ nhiều phiên bản product. Tại cutoff `t`, catalog `C_t` chọ
 
 ## 4. Relevance, tập user và bộ lọc chung
 
-Với user `u`, gọi `H_u` là mọi product đã có event hợp lệ trước cutoff, không phụ thuộc event type. Nhãn `R_u` là tập product có ít nhất một `click` hoặc `add_to_cart` trong cửa sổ đánh giá, nằm trong catalog cutoff và **không thuộc `H_u`**. Khử trùng nhiều event cùng product thành một nhãn nhị phân. `view` không tạo relevance.
+Với user `u`, gọi `H_u` là mọi product đã có event hợp lệ trước cutoff, không phụ thuộc event type. Nhãn `R_u` là tập product có ít nhất một `add_to_cart` hoặc `purchase` trong cửa sổ đánh giá (hoặc `click` với dữ liệu cũ), nằm trong catalog cutoff và **không thuộc `H_u`**. Khử trùng nhiều event cùng product thành một nhãn nhị phân. `view` không tạo relevance.
 
 Tập đánh giá chính `U` gồm user có `|R_u| > 0`, bao gồm user chưa có lịch sử train. User không còn nhãn sau lọc không được đưa vào mẫu số Recall/NDCG; lưu số lượng user và nhãn bị loại theo từng lý do. Cùng U cho cả bốn phương án, không bỏ user mà ALS không dự đoán được. Dự đoán thiếu phải dùng fallback hoặc nhận danh sách rỗng và điểm accuracy bằng 0.
 

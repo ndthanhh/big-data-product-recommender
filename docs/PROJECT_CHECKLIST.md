@@ -33,7 +33,7 @@ Ngày 27/11 đã ghép code hai bên trên nhánh tích hợp; xem [hướng d�
 
 ### Nguồn đặc tả và nghiệm thu T01
 
-Schema, nullable, enum, trọng số `view=1`, `click=2`, `add_to_cart=4`, bảy bảng PostgreSQL và API lấy từ [DATA_CONTRACTS.md](DATA_CONTRACTS.md). Luồng snapshot/session theo [ARCHITECTURE.md](ARCHITECTURE.md); split, relevance, metric và benchmark theo [EXPERIMENT_PLAN.md](EXPERIMENT_PLAN.md). Không coi checkbox về tài liệu là kết quả kiểm thử các mục P4–P13.
+Schema, nullable, enum, trọng số hiện hành `view=1`, `add_to_cart=3`, `purchase=5`, các bảng PostgreSQL và API lấy từ [DATA_CONTRACTS.md](DATA_CONTRACTS.md). `click=2` chỉ dùng đọc lịch sử. Luồng snapshot/session theo [ARCHITECTURE.md](ARCHITECTURE.md); split, relevance, metric và benchmark theo [EXPERIMENT_PLAN.md](EXPERIMENT_PLAN.md). Không coi checkbox về tài liệu là kết quả kiểm thử các mục P4–P13.
 
 - [x] Có đủ README gốc và sáu file trong `docs/`, phân biệt trạng thái scaffold với đặc tả cho các task sau.
 - [x] Kiểm tra file/link relative, cấu trúc Markdown, UTF-8/LF, JSON ví dụ, trọng số và ví dụ metric tính tay của bộ tài liệu T01.
@@ -134,7 +134,7 @@ Phụ trách B, A review. Phụ thuộc Silver P4.
 
 - [x] **P6-01** Triển khai hai cutoff UTC và khoảng nửa mở theo [EXPERIMENT_PLAN.md](EXPERIMENT_PLAN.md), lưu cấu hình; đổi lịch dataset phải chốt trước train.
 - [x] **P6-02** Fit popularity, ALS, hồ sơ nội dung và luật giỏ bằng dữ liệu có trước mốc dự đoán. Vectorizer và metadata dùng để dự đoán phải sẵn có ở thời điểm đó.
-- [x] **P6-03** Chốt relevance từ click và thêm giỏ, cách khử trùng nhãn, tập ứng viên và quy tắc loại item đã tương tác.
+- [x] **P6-03** Chốt relevance từ thêm giỏ và purchase (click chỉ ở dữ liệu cũ), cách khử trùng nhãn, tập ứng viên và quy tắc loại item đã tương tác.
 - [x] **P6-04** Ghi rõ user đủ điều kiện đánh giá, user không còn nhãn sau lọc và các user hoặc item mới. Lưu số lượng của từng nhóm.
 - [x] **P6-05** Chia giỏ thành đơn vị nguyên vẹn, purge toàn bộ event gắn giỏ đi qua cutoff theo [EXPERIMENT_PLAN.md](EXPERIMENT_PLAN.md); ghi số giỏ/event bị loại.
 - [x] **P6-06** Chuẩn bị fixture có kết quả Recall@10 và NDCG@10 tính tay để đối chiếu cách tính metric.
@@ -219,7 +219,7 @@ Phụ trách A. Phụ thuộc API fixture P9.
 
 - [x] **P10-01** Làm trang danh mục, chi tiết sản phẩm và giỏ hàng, có ảnh, tên, danh mục và trạng thái khi dữ liệu đang tải hoặc thiếu.
 - [ ] **P10-02** Giữ user ID, session ID và cart ID trong state theo quy ước. Cho chọn một user demo có lịch sử để trình diễn ALS và tạo phiên mới để thử cold-start.
-- [x] **P10-03** Ghi view, click và add_to_cart tại đúng thao tác. Giữ nguyên event ID khi retry và kiểm tra rerun giao diện để tránh ghi thêm event ngoài ý muốn.
+- [x] **P10-03** Ghi `view`, `add_to_cart`, `purchase` tại đúng thao tác. Giữ nguyên event/order ID khi retry và kiểm tra rerun giao diện để tránh ghi thêm event ngoài ý muốn.
 - [x] **P10-04** Hiển thị Dành cho bạn ở trang chủ, Sản phẩm thay thế ở trang chi tiết và Thường thêm cùng ở giỏ hàng.
 - [x] **P10-05** Đồng bộ giỏ đang hiển thị với body gửi API complements, xử lý thêm sản phẩm trùng và tạo giỏ mới.
 - [x] **P10-06** Hiển thị trạng thái lỗi API, giỏ rỗng, ảnh lỗi và thiếu ứng viên theo cách người dùng demo hiểu được.

@@ -77,6 +77,9 @@ def mmr_rerank(
     rel = relevance[order]
     mat = matrix[order]
     sorted_ids = [ids[i] for i in order]
+    # One matrix multiplication is much cheaper than one dense dot product
+    # for every selection step when publishing hundreds of users at once.
+    similarities = mat @ mat.T if lam < 1 else None
     max_sim = np.zeros(n, dtype=np.float64)
     available = np.ones(n, dtype=bool)
     selected: list[Scored] = []
@@ -87,5 +90,6 @@ def mmr_rerank(
         best = int(np.argmax(objective))
         selected.append(Scored(sorted_ids[best], float(objective[best]), "als_mmr"))
         available[best] = False
-        max_sim = np.maximum(max_sim, mat @ mat[best])
+        if similarities is not None:
+            max_sim = np.maximum(max_sim, similarities[:, best])
     return selected

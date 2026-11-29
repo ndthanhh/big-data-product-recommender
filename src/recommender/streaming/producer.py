@@ -1,4 +1,4 @@
-"""Mô phỏng chuỗi hành vi thời gian thực, gửi sự kiện JSON theo hợp đồng v1 lên Kafka."""
+"""Mô phỏng chuỗi hành vi thời gian thực, gửi sự kiện JSON lên Kafka."""
 
 import argparse
 import hashlib
@@ -26,7 +26,7 @@ def generate_stream(
     *,
     start_at: datetime | None = None,
 ) -> Iterator[Event]:
-    """Sinh liên tục chuỗi xem → nhấp → thêm giỏ trong phiên người dùng.
+    """Sinh liên tục chuỗi xem chi tiết → thêm giỏ → đặt hàng trong phiên.
 
     Ưu tiên sở thích chính/phụ ở 85% lượt chọn sản phẩm (chia theo tỷ lệ 75/25).
     Các lượt còn lại khám phá danh mục. Cố định start_at cho phép tái lập chính
@@ -66,7 +66,7 @@ def generate_stream(
                 category = rng.choice(categories)
             product_id = rng.choice(groups[category])
             depth = rng.choices((1, 2, 3), weights=(0.55, 0.30, 0.15))[0]
-            for event_type in ("view", "click", "add_to_cart")[:depth]:
+            for event_type in ("view", "add_to_cart", "purchase")[:depth]:
                 yield Event(
                     event_id=str(
                         UUID(int=rng.getrandbits(128) ^ int(namespace, 16), version=4)
@@ -79,7 +79,7 @@ def generate_stream(
                     if start_at is not None
                     else datetime.now(UTC),
                     source="synthetic",
-                    cart_id=cart if event_type == "add_to_cart" else None,
+                    cart_id=cart if event_type in {"add_to_cart", "purchase"} else None,
                 )
                 sequence += 1
 
@@ -112,6 +112,8 @@ def run_producer(
     monotonic: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
     should_stop: Callable[[], bool] | None = None,
+    on_tick: Callable[[list[UserProfile]], None] | None = None,
+    extra_users: Sequence[UserProfile] = (),
 ) -> int:
     """Gửi tối đa max_events, điều tiết bằng đồng hồ đơn điệu; dry-run in JSONL."""
     if (
@@ -126,6 +128,8 @@ def run_producer(
     settings = get_settings()
     products = load_catalog(catalog_path)
     users = load_users(users_path, category_ids={p.category_id for p in products})
+    users.extend(extra_users)
+    validate_user_interests(users, {p.category_id for p in products})
     topic = topic if topic is not None else settings.kafka_topic_events
     if max_events == 0:
         return 0
@@ -141,6 +145,8 @@ def run_producer(
         while max_events is None or sent < max_events:
             if should_stop is not None and should_stop():
                 break
+            if on_tick is not None:
+                on_tick(users)
             delay = started + sent / rate - monotonic()
             if delay > 0:
                 if should_stop is None:

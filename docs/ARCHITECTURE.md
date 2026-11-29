@@ -4,9 +4,11 @@
 
 ## 1. Mục tiêu và ranh giới
 
-Hệ thống chạy local cho tiểu luận Nhóm 1. Pipeline batch xử lý dữ liệu lớn hơn log demo, tạo model và snapshot có thể tái lập. FastAPI phục vụ kết quả đã tính sẵn và xử lý tín hiệu phiên; Streamlit chỉ gọi API, không truy cập trực tiếp Spark hoặc database. Ba đầu ra bắt buộc là Dành cho bạn, Sản phẩm thay thế và Thường thêm cùng.
+Hệ thống chạy local cho tiểu luận Nhóm 1. Pipeline batch xử lý dữ liệu lớn hơn log demo, tạo model và snapshot có thể tái lập. FastAPI phục vụ kết quả đã tính sẵn và xử lý tín hiệu phiên; React chỉ gọi API, không truy cập trực tiếp Spark hoặc database. Ba đầu ra bắt buộc là Dành cho bạn, Sản phẩm thay thế và Thường thêm cùng.
 
-T01 đặc tả kiến trúc cho T02–T12 trong [PLAN.md](../PLAN.md). Đã triển khai ingestion/Kafka/MinIO, migration/importer, FP-Growth, API/session/export và Streamlit. ETL/model/publisher của Pháp đã được ghép trên nhánh tích hợp và kiểm tra với 1.000 sản phẩm/100.000 sự kiện; kết quả, lệnh chạy và giới hạn ở [INTEGRATION.md](INTEGRATION.md). Xem [demo](DEMO.md) và [ERD migration](DATABASE.md). V1 không yêu cầu Spark Structured Streaming, cluster phân tán hoặc train lại model khi có click. “Cập nhật theo phiên” là tính lại điểm trong request sau khi event được lưu, còn học dài hạn diễn ra theo batch.
+T01 đặc tả kiến trúc cho T02–T12 trong [PLAN.md](../PLAN.md). Đã triển khai ingestion/Kafka/MinIO, migration/importer, FP-Growth, API/session/export, React và Streamlit. ETL/model/publisher của Pháp đã được ghép trên nhánh tích hợp và kiểm tra với 1.000 sản phẩm/100.000 sự kiện; kết quả, lệnh chạy và giới hạn ở [INTEGRATION.md](INTEGRATION.md). Xem [demo](DEMO.md) và [ERD migration](DATABASE.md). Dự án không yêu cầu Spark Structured Streaming hay cluster phân tán. “Cập nhật theo phiên” là tính lại điểm trong request sau khi event được lưu; worker học dài hạn mỗi 6 giờ khi chạy liên tục.
+
+**Cập nhật 29/11/2026:** giao diện chính đã chuyển sang React + TypeScript trong `frontend/`, chạy ở 5173 qua Vite proxy tới API 8000. Ảnh tải trực tiếp trên trình duyệt; metadata gợi ý tải song song/cache theo run. Session/cart và hàng đợi event lưu sessionStorage theo tab. Streamlit là bản cũ để đối chiếu. Xem [REACT_FRONTEND.md](REACT_FRONTEND.md).
 
 ## 2. Thành phần và trách nhiệm
 
@@ -24,7 +26,7 @@ flowchart TB
     Train --> Gold[MinIO Gold: kết quả / model / manifest theo run_id]
     Gold --> I[Importer: kiểm tra rồi transaction]
     I --> P[(PostgreSQL: snapshot phục vụ)]
-    U[Streamlit] -->|HTTP| A[FastAPI]
+    U[React frontend] -->|HTTP| A[FastAPI]
     A -->|Đọc cùng run_id| P
     A -->|Commit event| L[(PostgreSQL: events)]
     L -->|Sự kiện phiên hiện tại| A
@@ -41,7 +43,7 @@ flowchart TB
 | `ranking/` | Tính ứng viên, điểm, MMR, luật giỏ và điểm theo phiên. | Không train ALS/FP-Growth khi API nhận request. |
 | `evaluation/` | Chia dữ liệu, tính metric, benchmark và lưu cấu hình phép đo. | Không dùng test để chọn tham số. |
 | `api/` | Đọc snapshot, lọc/rank ứng viên, nhận event bất biến, trả status code theo hợp đồng. | Không đọc Parquet hay khởi tạo Spark trong request. |
-| `ui/` | Giữ user/session/cart, hiển thị catalog, ghi hành vi và yêu cầu gợi ý mới. | Không suy luận trực tiếp bằng model hoặc ghi thẳng DB. |
+| `frontend/` (chính), `ui/` (Streamlit cũ) | Giữ user/session/cart, hiển thị catalog, ghi hành vi và yêu cầu gợi ý mới. | Không suy luận trực tiếp bằng model hoặc ghi thẳng DB. |
 
 Môi trường chuẩn: Python 3.11, JDK 17, PySpark 3.5.7, PostgreSQL 17, FastAPI và Streamlit theo dependency trong `pyproject.toml`. Spark chạy `local[2]` trong kiểm tra nhỏ; cấu hình benchmark được ghi cùng kết quả. `docker-compose.yml` cung cấp PostgreSQL 17, MinIO và Kafka 3.8.0 KRaft một node cho luồng mô phỏng tùy chọn. Profiles nhân khẩu học dùng Faker `vi_VN`; cả bộ sinh batch và producer đều kiểm tra sở thích theo category_id của catalog.
 
@@ -53,7 +55,7 @@ Data Lake được lưu trữ tập trung trên **MinIO Object Storage** (chuẩ
 
 Bucket `bronze` (`s3a://bronze/products/` và `s3a://bronze/events/`) chứa JSONL UTF-8, một object mỗi dòng. Phân chia theo nguồn và đợt nhập; mỗi đợt có manifest ghi schema version, file, SHA-256, số dòng, seed nếu mô phỏng, nguồn và khoảng thời gian. Tên file khác nhau không thay đổi `event_id` khi xuất lại dữ liệu.
 
-Catalog giữ lịch sử các lần thu thập; `product_id` ổn định theo `<source>:<id_goc>`. Event gồm `view`, `click`, `add_to_cart`; `source` của event chỉ là `synthetic` hoặc `demo`. Bronze là bản ghi nguồn, không ghi đè một đợt đã công bố. File đang ghi ở vị trí tạm; chỉ công bố manifest sau khi đóng file và kiểm tra checksum.
+Catalog giữ lịch sử các lần thu thập; `product_id` ổn định theo `<source>:<id_goc>`. Event mới gồm `view`, `add_to_cart`, `purchase`; `click` cũ vẫn đọc được. `source` của event chỉ là `synthetic` hoặc `demo`. Bronze là bản ghi nguồn, không ghi đè một đợt đã công bố. File đang ghi ở vị trí tạm; chỉ công bố manifest sau khi đóng file và kiểm tra checksum.
 
 ### 3.2. Silver: schema rõ ràng và kiểm tra chất lượng
 
@@ -74,7 +76,7 @@ Mỗi lần chạy ghi dưới `s3a://gold/<run_id>/` (hoặc local `data/gold/<
 
 | Nhóm output | Nội dung |
 | --- | --- |
-| `interactions/` | Tổng `view=1`, `click=2`, `add_to_cart=4` theo `(user_id, product_id)` trong đúng cửa sổ học. |
+| `interactions/` | Tổng `view=1`, `add_to_cart=3`, `purchase=5` theo `(user_id, product_id)` trong đúng cửa sổ học; `click=2` cho dữ liệu cũ. |
 | `baskets/` | Mỗi giỏ một tập ID duy nhất, cùng user/session; chỉ lấy sự kiện thêm giỏ hợp lệ trong cửa sổ. |
 | `products/` | Catalog as-of cutoff, một dòng mỗi sản phẩm; dùng để phục vụ và lọc ứng viên. |
 | `recommendation_items/` | Ứng viên đã xếp hạng theo user, sản phẩm gốc hoặc popularity toàn cục. |
@@ -123,7 +125,7 @@ Khóa dòng tuần tự hóa các lần đổi con trỏ theo [Explicit Locking 
 
 ### 6.1. Ghi nhận sự kiện đúng một lần theo ID
 
-UI tạo `event_id` trước khi gửi, giữ nguyên khi retry; rerun Streamlit không tạo event mới nếu chưa có thao tác mới. FastAPI validate schema, kiểm tra quyền sở hữu logic của session/cart theo user, kiểm tra sản phẩm trong catalog active, ghi vào `events` rồi mới trả `201`. Payload tương đương cho ID đã tồn tại trả `200`, payload khác trả `409`, kể cả hai request đồng thời. Chi tiết thứ tự xử lý ở [hợp đồng API](DATA_CONTRACTS.md).
+UI tạo `event_id` trước khi gửi, giữ nguyên khi retry; render React và rerun Streamlit không tạo event mới nếu chưa có thao tác mới. FastAPI validate schema, kiểm tra quyền sở hữu logic của session/cart theo user, kiểm tra sản phẩm trong catalog active, ghi vào `events` rồi mới trả `201`. Payload tương đương cho ID đã tồn tại trả `200`, payload khác trả `409`, kể cả hai request đồng thời. Chi tiết thứ tự xử lý ở [hợp đồng API](DATA_CONTRACTS.md).
 
 UI giữ `user_id`, `session_id` ổn định; một giỏ gắn với một user và một session, `cart_id` mới khi bắt đầu giỏ hoặc phiên mới. Dữ liệu là ID giả danh trong demo, không có tài khoản đăng nhập hay bảng users trong v1.
 
@@ -139,7 +141,7 @@ Khử trùng và lọc catalog, `seen_products` của run cùng các sản phẩ
 
 ```mermaid
 sequenceDiagram
-    participant U as Streamlit
+    participant U as React
     participant A as FastAPI
     participant D as PostgreSQL
     U->>A: POST /api/v1/events (event_id cố định)

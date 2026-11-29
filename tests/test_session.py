@@ -30,13 +30,13 @@ def event(age=0, kind="click", product="a"):
         event_type=kind,
         event_at=NOW - timedelta(minutes=age),
         source="demo",
-        cart_id="cart1" if kind == "add_to_cart" else None,
+        cart_id="cart1" if kind in {"add_to_cart", "purchase"} else None,
     )
 
 
 def test_weights_decay_and_window():
     sim = [item("c", 1.0, "substitute", "fixture:a")]
-    for kind, weight in [("view", 1), ("click", 2), ("add_to_cart", 4)]:
+    for kind, weight in [("view", 1), ("click", 2), ("add_to_cart", 3), ("purchase", 5)]:
         assert session_scores([event(10, kind)], sim, NOW)[
             "fixture:c"
         ] == pytest.approx(weight / 2)

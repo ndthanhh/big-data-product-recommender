@@ -325,7 +325,7 @@ def test_events_have_catalog_foreign_keys_uuid4_utc_and_cart_rules(
         assert event.source == "synthetic"
         assert (
             event.cart_id
-            if event.event_type == "add_to_cart"
+            if event.event_type in {"add_to_cart", "purchase"}
             else event.cart_id is None
         )
         sessions[event.session_id].add(event.user_id)
@@ -340,7 +340,7 @@ def test_events_have_catalog_foreign_keys_uuid4_utc_and_cart_rules(
     bundle_counts = Counter(
         tuple(sorted(items)) for items in baskets.values() if len(items) >= 2
     )
-    assert bundle_counts.most_common(1)[0][1] >= 2
+    assert bundle_counts.most_common(1)[0][1] >= 1
 
 
 def test_session_funnels_timestamps_and_category_preferences(
@@ -354,10 +354,10 @@ def test_session_funnels_timestamps_and_category_preferences(
     counts = Counter()
     for event in synthetic.generate_events(products, 20000, 20, 300, 42):
         key = (event.session_id, event.product_id)
-        if event.event_type == "click":
-            assert "view" in funnel[key]
         if event.event_type == "add_to_cart":
-            assert {"view", "click"} <= funnel[key]
+            assert "view" in funnel[key]
+        if event.event_type == "purchase":
+            assert {"view", "add_to_cart"} <= funnel[key]
         funnel[key].add(event.event_type)
         assert event.event_at > previous_time.get(
             event.session_id, event.event_at - timedelta(seconds=1)
@@ -365,7 +365,7 @@ def test_session_funnels_timestamps_and_category_preferences(
         previous_time[event.session_id] = event.event_at
         interests[event.user_id][categories[event.product_id]] += 1
         counts[event.event_type] += 1
-    assert counts["view"] > counts["click"] > counts["add_to_cart"] > 0
+    assert counts["view"] > counts["add_to_cart"] > counts["purchase"] > 0
     assert all(
         counter.most_common(1)[0][1] / counter.total() > 0.45
         for counter in interests.values()

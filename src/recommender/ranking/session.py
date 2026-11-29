@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
-from recommender.schemas import EVENT_WEIGHTS, Event, Recommendation, RecommendationItem
+from recommender.schemas import EVENT_WEIGHTS, LEGACY_CLICK_WEIGHT, Event, Recommendation, RecommendationItem
 
 
 def normalize(scores: dict[str, float]) -> dict[str, float]:
@@ -42,7 +42,7 @@ def session_scores(
         age = (request_time - event.event_at).total_seconds() / 60
         for row in by_source[event.product_id]:
             result[row.product_id] += (
-                EVENT_WEIGHTS[event.event_type] * 2 ** (-age / 10) * row.score
+                EVENT_WEIGHTS.get(event.event_type, LEGACY_CLICK_WEIGHT) * 2 ** (-age / 10) * row.score
             )
     return dict(result)
 

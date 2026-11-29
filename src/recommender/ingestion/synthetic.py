@@ -16,7 +16,7 @@ from recommender.ingestion.bronze import catalog_version, write_bronze
 from recommender.ingestion.users import load_users, validate_user_interests
 from recommender.schemas import Event, EventType, Product, UserProfile
 
-GENERATOR_VERSION = "1.1.0"
+GENERATOR_VERSION = "2.0.0"
 EVENT_START = datetime(2026, 10, 2, tzinfo=UTC)
 EVENT_END = datetime(2026, 11, 8, tzinfo=UTC)
 ZIPF_EXPONENT = 1.2
@@ -70,8 +70,8 @@ def generate_events(
     Sản phẩm được hoán vị theo seed, rồi lấy mẫu với trọng số Zipf.
     Người dùng có nhóm sản phẩm ưa thích cố định; khám phá thêm nhóm khác tạo nhiễu.
     Phiên có >=6 sự kiện bắt đầu bằng giỏ hai sản phẩm lặp lại, giúp FP-Growth
-    có các mẫu đồng xuất hiện. Chuỗi hành vi khác dừng sau view hoặc click,
-    hoặc tiếp tục đến add_to_cart. Chuỗi cuối chưa đủ bước vẫn bắt đầu bằng view.
+    có các mẫu đồng xuất hiện. Chuỗi hành vi khác dừng sau view hoặc thêm giỏ,
+    hoặc tiếp tục đến purchase. Chuỗi cuối chưa đủ bước vẫn bắt đầu bằng view.
     """
     if users is not None:
         validate_user_interests(users, {p.category_id for p in products})
@@ -147,7 +147,7 @@ def generate_events(
         # khẳng định tương thích kỹ thuật. Danh mục chỉ có một sản phẩm vẫn hợp lệ.
         bundle = groups[preferred][:2] if budget >= 6 else []
         for product_id in bundle:
-            for event_type in ("view", "click", "add_to_cart"):
+            for event_type in ("view", "add_to_cart", "purchase"):
                 event_at += timedelta(
                     microseconds=int(rng.integers(1, max_step_us + 1))
                 )
@@ -159,7 +159,7 @@ def generate_events(
                     event_type=event_type,
                     event_at=event_at,
                     source="synthetic",
-                    cart_id=cart_id if event_type == "add_to_cart" else None,
+                    cart_id=cart_id if event_type in {"add_to_cart", "purchase"} else None,
                 )
                 emitted += 1
         while emitted < budget:
@@ -180,7 +180,7 @@ def generate_events(
             depth = min(
                 int(rng.choice([1, 2, 3], p=FUNNEL_PROBABILITIES)), budget - emitted
             )
-            funnel: tuple[EventType, ...] = ("view", "click", "add_to_cart")
+            funnel: tuple[EventType, ...] = ("view", "add_to_cart", "purchase")
             for event_type in funnel[:depth]:
                 event_at += timedelta(
                     microseconds=int(rng.integers(1, max_step_us + 1))
@@ -193,7 +193,7 @@ def generate_events(
                     event_type=event_type,
                     event_at=event_at,
                     source="synthetic",
-                    cart_id=cart_id if event_type == "add_to_cart" else None,
+                    cart_id=cart_id if event_type in {"add_to_cart", "purchase"} else None,
                 )
                 emitted += 1
 

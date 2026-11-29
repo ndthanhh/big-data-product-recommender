@@ -4,7 +4,7 @@
 
 ## 1. Phạm vi và quy ước chung
 
-Đây là nguồn đặc tả chuẩn cho schema/fixture T02, bộ sinh T03, ETL T04, ranking T05–T07 và PostgreSQL/API T08–T10 trong [PLAN.md](../PLAN.md). Hợp đồng có phiên bản **v1**, ghi `schema_version=1` ở manifest; không thêm trường version vào từng event. T01 cung cấp đặc tả, chưa cung cấp implementation.
+Đây là nguồn đặc tả chuẩn cho schema/fixture T02, bộ sinh T03, ETL T04, ranking T05–T07 và PostgreSQL/API T08–T10 trong [PLAN.md](../PLAN.md). Cấu trúc JSONL vẫn ghi `schema_version=1` ở manifest; không thêm trường version vào từng event. Ngữ nghĩa hành vi hiện là phiên bản 2, với mốc chuyển đổi lưu tại `data/runtime/retrain_state.json`. Migration `002_demo_orders.sql` mở rộng enum và thêm bảng đơn hàng.
 
 | Quy ước | Giá trị v1 |
 | --- | --- |
@@ -16,7 +16,7 @@
 | Thời gian wire | ISO 8601 UTC, nhận hậu tố `Z` hoặc `+00:00`; từ chối timestamp thiếu timezone hoặc offset khác UTC. Xuất hậu tố `Z`, độ chính xác tối đa microsecond. |
 | Thời gian nội bộ | Spark `TimestampType` với timezone session UTC; PostgreSQL `TIMESTAMPTZ`, connection timezone UTC. |
 | Số | Cấm NaN, `Infinity`, `-Infinity`; số nguyên không nhận boolean hoặc số thực có phần lẻ. |
-| Trọng số hành vi | `view=1`, `click=2`, `add_to_cart=4`, cùng giá trị trong bộ sinh, ETL, hồ sơ user và tín hiệu phiên. |
+| Trọng số hành vi hiện hành | `view=1`, `add_to_cart=3`, `purchase=5` trong ETL và xếp hạng phiên. `click=2` chỉ dùng đọc sự kiện lịch sử. |
 | Null và trường thiếu | Chỉ các trường ghi nullable mới nhận null; trường tùy chọn dùng default được nêu rõ. Trường JSON không có trong schema bị từ chối. |
 | Thứ tự khi bằng điểm | ID tăng dần theo thứ tự Unicode; PostgreSQL dùng collation `C` cho các ID dùng tie-break, Spark/Python dùng thứ tự chuỗi tương ứng. |
 
@@ -59,10 +59,10 @@ Vị trí: `data/bronze/events/`, gồm dữ liệu mô phỏng và log demo đ�
 | `user_id` | string | Bắt buộc | Theo quy tắc ID. |
 | `session_id` | string | Bắt buộc | Thuộc đúng user đã gửi. |
 | `product_id` | string | Bắt buộc | Tham chiếu catalog. |
-| `event_type` | string enum | Bắt buộc | `view`, `click`, `add_to_cart`. |
+| `event_type` | string enum | Bắt buộc | Mới: `view`, `add_to_cart`, `purchase`; `click` chỉ để đọc dữ liệu cũ. |
 | `event_at` | string UTC | Bắt buộc | Thời điểm hành vi, không phải thời điểm nhận request. |
 | `source` | string enum | Bắt buộc | `synthetic` hoặc `demo`; endpoint ghi event chỉ nhận `demo`. |
-| `cart_id` | string | null | Bắt buộc khác null với `add_to_cart`; với hai loại còn lại có thể null hoặc là giỏ hợp lệ cùng phiên. |
+| `cart_id` | string | null | Bắt buộc khác null với `add_to_cart` và `purchase`; với `view` và `click` cũ có thể null. |
 
 ```json
 {"event_id":"ed8f2fa8-9b81-43b6-8bd4-9b8115640866","user_id":"u_demo_001","session_id":"s_demo_001","product_id":"fixture:p001","event_type":"add_to_cart","event_at":"2026-11-10T04:00:00Z","source":"demo","cart_id":"c_demo_001"}
@@ -152,7 +152,7 @@ Vị trí: `data/gold/<run_id>/`. Mỗi bảng là thư mục Parquet riêng, c�
 | `products` | `run_id: string` và toàn bộ cột Silver products | PK `(run_id, product_id)`; chọn một phiên bản metadata as-of cutoff; nullable như Silver. |
 | `seen_products` | `run_id: string`, `user_id: string`, `product_id: string` | PK ba cột; tất cả loại hành vi đều làm item trở thành seen. Chỉ xuất product còn trong catalog run. |
 
-`interaction_weight(u,i) = n_view + 2 × n_click + 4 × n_add_to_cart`, tính sau dedup và chia tập. Giỏ một item vẫn có thể lưu để thống kê nhưng không dùng fit FP-Growth; mẫu số support của FP-Growth là số giỏ train có ít nhất hai item thực sự được đưa vào fit. Run manifest phải ghi số giỏ bị loại.
+`interaction_weight(u,i) = n_view + 3 × n_add_to_cart + 5 × n_purchase` cho cửa sổ dữ liệu mới, tính sau dedup và chia tập. Nếu đọc lịch sử, cộng thêm `2 × n_click` để giữ tương thích; lần retrain đầu sau chuyển đổi đặt `training_start` tại mốc chuyển đổi để không trộn hai cách ghi hành vi. Giỏ một item vẫn có thể lưu để thống kê nhưng không dùng fit FP-Growth; mẫu số support của FP-Growth là số giỏ train có ít nhất hai item thực sự được đưa vào fit. Run manifest phải ghi số giỏ bị loại.
 
 ### 4.2. `recommendation_items`
 
@@ -249,14 +249,18 @@ PK `(run_id, product_id)`. Index `(run_id, category_id, product_id)` phục vụ
 | --- | --- | --- |
 | `event_id` | UUID | PK, bất biến. |
 | `user_id`, `session_id`, `product_id` | TEXT | ID hợp lệ. |
-| `event_type` | TEXT | CHECK `view`, `click`, `add_to_cart`. |
+| `event_type` | TEXT | CHECK `view`, `click`, `add_to_cart`, `purchase`; API mới không tạo `click`. |
 | `event_at` | TIMESTAMPTZ | Thời điểm client ghi nhận hành vi. |
 | `source` | TEXT | CHECK bằng `demo`; dữ liệu synthetic đi vào Bronze. |
-| `cart_id` | TEXT NULL | CHECK `event_type <> 'add_to_cart' OR cart_id IS NOT NULL`; nếu có thì ID hợp lệ. |
+| `cart_id` | TEXT NULL | CHECK `event_type NOT IN ('add_to_cart','purchase') OR cart_id IS NOT NULL`; nếu có thì ID hợp lệ. |
 | `received_at` | TIMESTAMPTZ | DEFAULT `clock_timestamp()`, server cấp khi nhận event mới; retry không cập nhật. |
 | `catalog_run_id` | TEXT | FK kép `(catalog_run_id, product_id)` → `products(run_id, product_id)`. |
 
 Index `(user_id, session_id, event_at DESC, received_at DESC, event_id)` cho tín hiệu phiên; `(received_at, event_id)` cho xuất/chẩn đoán; `(cart_id, user_id, session_id)` và `(session_id, user_id)` cho kiểm tra chủ sở hữu. API không cho UPDATE payload. Quan hệ một session/cart thuộc một user phải được kiểm tra trong transaction, dùng advisory transaction lock theo session/cart theo thứ tự khóa cố định để tránh race.
+
+### 5.4a. Đơn hàng demo (migration `002_demo_orders.sql`)
+
+`orders` có `order_id` UUID PK, `user_id`, `session_id`, `cart_id` UNIQUE, `catalog_run_id` FK, `status='completed'`, `created_at`. `order_items` có PK `(order_id, product_id)` và FK kép tới sản phẩm của catalog tại lúc đặt. `POST /api/v1/orders` nhận `{order_id,user_id,session_id,cart_id,product_ids}` với danh sách 1–100 ID không trùng. Server kiểm tra chủ sở hữu giỏ/phiên và sản phẩm, sau đó ghi đơn cùng một event `purchase` cho từng món trong một transaction. Gửi lại cùng `order_id` và cùng nội dung trả 200, không tạo thêm sự kiện; mã đơn hoặc giỏ đã dùng cho nội dung khác trả 409. Client không được gửi trực tiếp `purchase` qua `POST /api/v1/events`. Đơn demo hoàn tất ngay, không thực hiện thanh toán hay xuất hóa đơn.
 
 ### 5.5. `recommendation_items`
 

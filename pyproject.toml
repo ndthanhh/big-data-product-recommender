@@ -20,6 +20,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "recommender.api" = ["migrations/*.sql"]
+"recommender.ui" = ["storefront.css"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -2,8 +2,8 @@
 
 Mỗi hàm nhận cửa sổ học nửa mở ``[start, end)`` tường minh để dùng chung
 cho đánh giá ngoại tuyến (``end`` là mốc chia) và snapshot phục vụ gợi ý.
-Trọng số v1 cố định là ``view=1, click=2, add_to_cart=4`` từ
-``recommender.schemas.EVENT_WEIGHTS``.
+Trọng số mới là ``view=1, add_to_cart=3, purchase=5`` từ
+``recommender.schemas.EVENT_WEIGHTS``; ``click=2`` chỉ để đọc lịch sử.
 """
 
 from __future__ import annotations
@@ -11,14 +11,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from recommender.schemas import EVENT_WEIGHTS
+from recommender.schemas import EVENT_WEIGHTS, LEGACY_CLICK_WEIGHT
 
 if TYPE_CHECKING:
     from pyspark.sql import Column, DataFrame
 
 
 def weight_column(event_type: str = "event_type") -> Column:
-    """Trọng số hành vi theo loại sự kiện (``1 : 2 : 4``)."""
+    """Trọng số mới 1/3/5; click cũ vẫn đọc được với trọng số lịch sử 2."""
     from pyspark.sql import functions as F
 
     expr = None
@@ -26,7 +26,7 @@ def weight_column(event_type: str = "event_type") -> Column:
         expr = (F.when if expr is None else expr.when)(
             F.col(event_type) == name, F.lit(float(weight))
         )
-    return expr.otherwise(F.lit(None).cast("double"))  # type: ignore[union-attr]
+    return expr.when(F.col(event_type) == "click", F.lit(float(LEGACY_CLICK_WEIGHT))).otherwise(F.lit(None).cast("double"))  # type: ignore[union-attr]
 
 
 def in_window(events: DataFrame, start: datetime | None, end: datetime) -> DataFrame:

@@ -33,7 +33,8 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 SCHEMA_VERSION = 1
-EVENT_WEIGHTS = MappingProxyType({"view": 1, "click": 2, "add_to_cart": 4})
+EVENT_WEIGHTS = MappingProxyType({"view": 1, "add_to_cart": 3, "purchase": 5})
+LEGACY_CLICK_WEIGHT = 2
 _UTC_PATTERN = re.compile(
     r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$"
 )
@@ -108,7 +109,7 @@ def _normalize_uuid(value: object) -> str:
 
 
 EventId = Annotated[str, BeforeValidator(_normalize_uuid)]
-EventType = Literal["view", "click", "add_to_cart"]
+EventType = Literal["view", "add_to_cart", "purchase", "click"]  # click: historical data only
 EventSource = Literal["synthetic", "demo"]
 RecommendationKind = Literal["personalized", "substitute", "popular"]
 BatchMethod = Literal["popularity", "tfidf", "als", "als_mmr"]
@@ -216,9 +217,9 @@ class Event(ContractModel):
 
     @model_validator(mode="after")
     def require_cart(self) -> Self:
-        """Thao tác add_to_cart phải xác định giỏ hàng."""
-        if self.event_type == "add_to_cart" and self.cart_id is None:
-            raise ValueError("add_to_cart requires cart_id")
+        """Thêm giỏ và mua hàng phải xác định giỏ hàng."""
+        if self.event_type in {"add_to_cart", "purchase"} and self.cart_id is None:
+            raise ValueError("add_to_cart and purchase require cart_id")
         return self
 
 
@@ -414,6 +415,30 @@ class EventResponse(ContractModel):
     event_id: EventId
 
 
+class OrderCreate(ContractModel):
+    """Checkout demo hoàn tất ngay; order_id do client giữ để retry an toàn."""
+
+    order_id: EventId
+    user_id: BusinessId
+    session_id: BusinessId
+    cart_id: BusinessId
+    product_ids: Annotated[list[ProductId], Field(min_length=1, max_length=100)]
+
+    @field_validator("product_ids")
+    @classmethod
+    def unique_products(cls, value: list[str]) -> list[str]:
+        if len(value) != len(set(value)):
+            raise ValueError("product_ids must be unique")
+        return sorted(value)
+
+
+class OrderResponse(ContractModel):
+    order_id: EventId
+    status: Literal["completed"]
+    product_ids: list[ProductId]
+    created_at: UtcTimestamp
+
+
 class RecommendationResponse(ContractModel):
     """Gợi ý được đánh lại thứ hạng liên tiếp sau bước lọc riêng của yêu cầu."""
 
@@ -433,6 +458,7 @@ class RecommendationResponse(ContractModel):
 ErrorCode = Literal[
     "PRODUCT_NOT_FOUND",
     "EVENT_ID_CONFLICT",
+    "ORDER_ID_CONFLICT",
     "IDENTITY_CONFLICT",
     "VALIDATION_ERROR",
     "SNAPSHOT_UNAVAILABLE",

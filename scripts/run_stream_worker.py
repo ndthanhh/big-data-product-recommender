@@ -7,6 +7,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from queue import Queue
+from kafka.errors import KafkaError
 
 from recommender.config import get_settings
 from recommender.streaming.consumer import (
@@ -15,12 +16,15 @@ from recommender.streaming.consumer import (
     create_kafka_consumer,
 )
 from recommender.streaming.producer import run_producer
+from recommender.streaming.campaign import UserArrivals
+from recommender.streaming.retrain import retrain_loop
 
 
 def run_workers(
     producer: Callable[[], None],
     consumer: Callable[[], None],
     stopped: threading.Event,
+    retrainer: Callable[[], None] | None = None,
 ) -> None:
     """Dừng cả hai tác vụ khi hoàn tất, gặp lỗi hoặc bị ngắt, sau đó báo lỗi."""
     failures: Queue[Exception] = Queue()
@@ -37,6 +41,8 @@ def run_workers(
         threading.Thread(target=invoke, args=(action,), name=name)
         for name, action in (("consumer", consumer), ("producer", producer))
     ]
+    if retrainer is not None:
+        threads.append(threading.Thread(target=invoke, args=(retrainer,), name="retrainer"))
     for thread in threads:
         thread.start()
     try:
@@ -55,9 +61,11 @@ def run_workers(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rate", type=float, default=10)
-    parser.add_argument("--batch-size", type=int, default=100)
-    parser.add_argument("--flush-interval", type=float, default=5)
+    parser.add_argument("--rate", type=float, default=15)
+    parser.add_argument("--batch-size", type=int, default=500)
+    parser.add_argument("--flush-interval", type=float, default=30)
+    parser.add_argument("--user-interval-minutes", type=float, default=10)
+    parser.add_argument("--retrain-interval-hours", type=float, default=6)
     parser.add_argument("--stop-file", type=Path)
     args = parser.parse_args()
     if (
@@ -66,6 +74,10 @@ def main() -> None:
         or args.batch_size <= 0
         or not math.isfinite(args.flush_interval)
         or args.flush_interval <= 0
+        or not math.isfinite(args.user_interval_minutes)
+        or args.user_interval_minutes <= 0
+        or not math.isfinite(args.retrain_interval_hours)
+        or args.retrain_interval_hours <= 0
     ):
         parser.error("rate, batch-size and flush-interval must be finite and positive")
     settings = get_settings()
@@ -74,39 +86,69 @@ def main() -> None:
     if not catalog.is_file() or not users.is_file():
         parser.error("Catalog and user files are required")
     stopped = threading.Event()
+    from datetime import timedelta
+
+    arrivals = UserArrivals(
+        settings.data_lake_dir / "bronze/users/streaming",
+        interval=timedelta(minutes=args.user_interval_minutes),
+    )
 
     def should_stop() -> bool:
         return stopped.is_set() or bool(args.stop_file and args.stop_file.exists())
 
     def consume() -> None:
-        client = create_kafka_consumer(
-            settings.kafka_bootstrap_servers,
-            settings.kafka_topic_events,
-            group_id="bronze-continuous-worker",
-        )
-        consume_events(
-            client,
-            BronzeSink(
-                settings.data_lake_dir / "bronze/events/streaming",
-                topic=settings.kafka_topic_events,
-            ),
-            batch_size=args.batch_size,
-            flush_interval=args.flush_interval,
-            should_stop=should_stop,
-        )
+        while not should_stop():
+            try:
+                client = create_kafka_consumer(
+                    settings.kafka_bootstrap_servers,
+                    settings.kafka_topic_events,
+                    group_id="bronze-continuous-worker",
+                )
+                consume_events(
+                    client,
+                    BronzeSink(
+                        settings.data_lake_dir / "bronze/events/streaming",
+                        topic=settings.kafka_topic_events,
+                    ),
+                    batch_size=args.batch_size,
+                    flush_interval=args.flush_interval,
+                    should_stop=should_stop,
+                )
+                return
+            except (KafkaError, OSError, ValueError) as exc:
+                if isinstance(exc, ValueError) and "Invalid file descriptor" not in str(exc):
+                    raise
+                logging.warning("Kafka consumer disconnected (%s); retrying", type(exc).__name__)
+                stopped.wait(2)
 
     def produce() -> None:
-        run_producer(
-            catalog,
-            users,
-            rate=args.rate,
-            should_stop=should_stop,
-            bootstrap_servers=settings.kafka_bootstrap_servers,
-            topic=settings.kafka_topic_events,
-        )
+        while not should_stop():
+            try:
+                run_producer(
+                    catalog,
+                    users,
+                    rate=args.rate,
+                    should_stop=should_stop,
+                    on_tick=arrivals.tick,
+                    extra_users=arrivals.users,
+                    bootstrap_servers=settings.kafka_bootstrap_servers,
+                    topic=settings.kafka_topic_events,
+                )
+                return
+            except (KafkaError, OSError) as exc:
+                logging.warning("Kafka producer disconnected (%s); retrying", type(exc).__name__)
+                stopped.wait(2)
 
     logging.basicConfig(level=logging.INFO)
-    run_workers(produce, consume, stopped)
+    def retrain() -> None:
+        retrain_loop(
+            stopped,
+            settings.data_lake_dir / "runtime/retrain_state.json",
+            interval=timedelta(hours=args.retrain_interval_hours),
+            taxonomy_version=2,
+        )
+
+    run_workers(produce, consume, stopped, retrain)
 
 
 if __name__ == "__main__":

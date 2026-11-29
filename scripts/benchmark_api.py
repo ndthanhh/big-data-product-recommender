@@ -58,7 +58,7 @@ def benchmark(client, *, requests: int, concurrency: int, warmup: int = 3):
                 "user_id": user,
                 "session_id": user,
                 "product_id": product,
-                "event_type": "click",
+                "event_type": "view",
                 "event_at": datetime.now(UTC).isoformat(),
                 "source": "demo",
                 "cart_id": None,
