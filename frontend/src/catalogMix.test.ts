@@ -4,6 +4,23 @@ import type { Product } from './types';
 
 const products: Product[] = Array.from({ length: 60 }, (_, i) => ({ product_id: `sample:${i}`, name: `Product ${i}`, category_id: 'audio', source: 'sample', attributes: {} }));
 
+it('uses seventeen recommendations after interactions and keeps pagination unique', () => {
+  const recommended = products.slice(20, 37);
+  const pages = [0, 1, 2].map(page => catalogPage(products, recommended, 'session-1', 1, page, 17));
+  expect(pages[0].recommendedCount).toBe(17);
+  expect(pages[0].items).toHaveLength(20);
+  expect(pages[0].items.slice(0, 17)).toEqual(recommended);
+  expect(new Set(pages.flatMap(page => page.items.map(p => p.product_id))).size).toBe(60);
+});
+
+it('keeps only three exploration cards when recommendations are scarce', () => {
+  const pages = Array.from({ length: 4 }, (_, page) => catalogPage(products, products.slice(0, 4), 'session-1', 1, page, 17));
+  expect(pages[0].items).toHaveLength(7);
+  expect(pages[0].recommendedCount).toBe(4);
+  expect(pages[0].pageCount).toBe(4);
+  expect(new Set(pages.flatMap(page => page.items.map(p => p.product_id))).size).toBe(60);
+});
+
 it('mixes ten recommendations with ten fresh products and pages without duplicates', () => {
   const recommended = products.slice(20, 30);
   const first = catalogPage(products, recommended, 'session-1', 1, 0);

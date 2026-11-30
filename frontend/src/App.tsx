@@ -36,15 +36,16 @@ export default function App({ store = shopStore, client = api }: { store?: ShopS
   const hasFilter = !!(deferredQuery.trim() || category);
   const allCatalog = state.page === 'catalog' && !hasFilter;
   const hasInteractions = state.interactedProductIds.length > 0 || !!state.lastOrder;
+  const recommendationLimit = hasInteractions ? 17 : 10;
   const cartIds = state.cart.map(p => p.product_id).sort();
-  const catalogSuggestions = useResource(JSON.stringify(['catalog-mix', allCatalog, catalog.loading, catalog.products.length, catalogRetry, state.userId, state.sessionId, state.catalogVisit, state.interactedProductIds, cartIds, state.lastOrder?.order_id, state.useSession]), async (): Promise<ResolvedRecommendations> => {
+  const catalogSuggestions = useResource(JSON.stringify(['catalog-mix', recommendationLimit, allCatalog, catalog.loading, catalog.products.length, catalogRetry, state.userId, state.sessionId, state.catalogVisit, state.interactedProductIds, cartIds, state.lastOrder?.order_id, state.useSession]), async (): Promise<ResolvedRecommendations> => {
     if (!allCatalog || catalog.loading || catalog.error) return { runId: '', products: [] };
     const byId = new Map(catalog.products.map(product => [product.product_id, product]));
     const resolveRows = (response: RecommendationResponse): ResolvedRecommendations => {
       const available = response.items.filter(row => byId.has(row.product_id));
       return { runId: response.run_id, products: available.map(row => byId.get(row.product_id)!), methods: Object.fromEntries(available.map(row => [row.product_id, row.method])) };
     };
-    const popular = resolveRows(await client.popularRows(10));
+    const popular = resolveRows(await client.popularRows(recommendationLimit));
     if (!hasInteractions) return popular;
     await store.flush(client.event);
     const lastProduct = state.interactedProductIds.at(-1);
@@ -55,13 +56,13 @@ export default function App({ store = shopStore, client = api }: { store?: ShopS
     if (basket.length) requests.push(client.complementsRows(basket, 50));
     const settled = await Promise.allSettled(requests);
     const sources = [popular, ...settled.filter((result): result is PromiseFulfilledResult<RecommendationResponse> => result.status === 'fulfilled').map(result => resolveRows(result.value))];
-    return { ...combineRecommendationSources(sources, 10, [...state.interactedProductIds, ...basket]), partialFailures: settled.filter(result => result.status === 'rejected').length };
+    return { ...combineRecommendationSources(sources, recommendationLimit, [...state.interactedProductIds, ...basket]), partialFailures: settled.filter(result => result.status === 'rejected').length };
   });
-  const mixed = catalogPage(catalog.products, allCatalog ? catalogSuggestions.value?.products || [] : [], state.sessionId, state.catalogVisit, page);
+  const mixed = catalogPage(catalog.products, allCatalog ? catalogSuggestions.value?.products || [] : [], state.sessionId, state.catalogVisit, page, recommendationLimit);
   const pageCount = hasFilter ? Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)) : mixed.pageCount;
   const currentPage = Math.min(page, pageCount - 1);
   const shown = hasFilter ? filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
-    : currentPage === page ? mixed.items : catalogPage(catalog.products, allCatalog ? catalogSuggestions.value?.products || [] : [], state.sessionId, state.catalogVisit, currentPage).items;
+    : currentPage === page ? mixed.items : catalogPage(catalog.products, allCatalog ? catalogSuggestions.value?.products || [] : [], state.sessionId, state.catalogVisit, currentPage, recommendationLimit).items;
   const summary = totals(state.cart);
 
   function open(product: Product) { store.open(product); void store.flush(client.event); window.scrollTo({ top: 0, behavior: 'smooth' }); }

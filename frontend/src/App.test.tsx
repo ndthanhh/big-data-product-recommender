@@ -133,11 +133,11 @@ it('starts with ten popular and ten random cards, then mixes available algorithm
   await user.click(screen.getAllByRole('button', { name: /^Xem Product / })[10]);
   await user.click(screen.getByRole('button', { name: 'Khám phá sản phẩm' }));
   await waitFor(() => expect(personalized).toHaveBeenCalledWith('u1', store.getSnapshot().sessionId, 50));
-  await screen.findByText('10 gợi ý từ các thuật toán · 10 sản phẩm khám phá');
+  await screen.findByText('17 gợi ý từ các thuật toán · 3 sản phẩm khám phá');
   const cards = [...document.querySelectorAll('#catalog .product-card')];
   expect(cards).toHaveLength(20);
-  expect(cards.filter(card => card.querySelector('.recommendation-method')?.textContent?.startsWith('Thuật toán:'))).toHaveLength(10);
-  expect(new Set(cards.slice(0, 10).map(card => card.querySelector('.recommendation-method')?.textContent))).toEqual(new Set(['Thuật toán: Kết hợp theo phiên', 'Thuật toán: TF-IDF', 'Thuật toán: ALS + MMR', 'Thuật toán: Phổ biến']));
+  expect(cards.filter(card => card.querySelector('.recommendation-method')?.textContent?.startsWith('Thuật toán:'))).toHaveLength(17);
+  expect(new Set(cards.slice(0, 17).map(card => card.querySelector('.recommendation-method')?.textContent))).toEqual(new Set(['Thuật toán: Kết hợp theo phiên', 'Thuật toán: TF-IDF', 'Thuật toán: ALS + MMR', 'Thuật toán: Phổ biến']));
   expect(new Set(cards.map(card => card.querySelector('.product-title')?.textContent)).size).toBe(20);
   expect(productLookup).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Giỏ hàng của tôi' }));
