@@ -37,7 +37,7 @@ COMPATIBILITY_RULES: dict[frozenset[str], str] = {}
 class FpGrowthParams:
     """Các ngưỡng của một cấu hình FP-Growth."""
 
-    min_support: float = 0.001
+    min_support: float = 0.0002
     min_confidence: float = 0.2
 
     def as_dict(self) -> dict[str, float]:
@@ -46,6 +46,17 @@ class FpGrowthParams:
 
 
 FPGROWTH_GRID = tuple(FpGrowthParams(s, c) for s in (0.001, 0.01) for c in (0.2, 0.5))
+
+RECENT_BASKET_LIMIT = 20_000
+
+
+def recent_baskets(baskets: DataFrame, limit: int = RECENT_BASKET_LIMIT) -> DataFrame:
+    """Giữ các giỏ mới nhất để quy luật hiện tại không bị lịch sử ngẫu nhiên lấn át."""
+    if limit <= 0:
+        raise ValueError("Basket limit must be positive")
+    from pyspark.sql import functions as F
+
+    return baskets.orderBy(F.col("last_event_at").desc(), F.col("cart_id")).limit(limit)
 
 
 @dataclass(frozen=True, slots=True)

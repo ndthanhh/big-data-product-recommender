@@ -52,7 +52,12 @@ from recommender.ranking.common import (
     recommendation_schema,
     with_fallback,
 )
-from recommender.ranking.fpgrowth import FpGrowthParams, fit_fpgrowth
+from recommender.ranking.fpgrowth import (
+    RECENT_BASKET_LIMIT,
+    FpGrowthParams,
+    fit_fpgrowth,
+    recent_baskets,
+)
 from recommender.ranking.mmr import MmrStats, mmr_rerank
 from recommender.ranking.popularity import popular_list, rank_popular
 from recommender.ranking.substitutes import build_substitutes
@@ -288,8 +293,9 @@ def build_snapshot(
     # Gợi ý mua kèm bằng FP-Growth
     t = time.perf_counter()
     fp_params = FpGrowthParams(**selection["fpgrowth"])
+    fp_baskets = recent_baskets(baskets).cache()
     fp = fit_fpgrowth(
-        baskets,
+        fp_baskets,
         fp_params,
         run_id,
         model_path=store.uri("gold", run_id, "models", "fpgrowth"),
@@ -459,6 +465,7 @@ def build_snapshot(
             | {"implicitPrefs": True, "coldStartStrategy": "drop"},
             "mmr_lambda": lam,
             "fpgrowth": fp_params.as_dict(),
+            "fpgrowth_recent_basket_limit": RECENT_BASKET_LIMIT,
             "tfidf": {
                 "text": "NFC lowercase name + category_id + description",
                 "token_pattern": r"[^\p{L}\p{N}]+",
@@ -479,7 +486,7 @@ def build_snapshot(
         "files": files,
     }
     store.write_json("gold", run_id, "manifest.json", value=manifest)
-    for frame in (catalog, interactions, baskets, seen, rules):
+    for frame in (catalog, interactions, baskets, seen, rules, fp_baskets):
         frame.unpersist()
     return manifest
 

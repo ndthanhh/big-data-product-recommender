@@ -1,6 +1,8 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
-from recommender.ranking.fpgrowth import fit_rules
+from recommender.ranking.fpgrowth import FpGrowthParams, fit_rules, recent_baskets
 
 pytestmark = pytest.mark.spark
 
@@ -31,3 +33,25 @@ def test_empty_and_single_item_baskets(spark):
     for data in ([], [("run1", ["fixture:a"])]):
         frame = spark.createDataFrame(data, "run_id string, product_ids array<string>")
         assert fit_rules(frame, min_support=0.1, min_confidence=0.1).count() == 0
+
+
+def test_recent_baskets_limit_keeps_newest_with_deterministic_ties(spark):
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    baskets = spark.createDataFrame(
+        [
+            ("old", now - timedelta(hours=1), ["a", "b"]),
+            ("new-b", now, ["a", "c"]),
+            ("new-a", now, ["a", "d"]),
+        ],
+        "cart_id string, last_event_at timestamp, product_ids array<string>",
+    )
+    assert {row.cart_id for row in recent_baskets(baskets, 2).collect()} == {
+        "new-a", "new-b"
+    }
+    assert [row.cart_id for row in recent_baskets(baskets, 1).collect()] == [
+        "new-a"
+    ]
+
+
+def test_default_fpgrowth_support_suits_large_continuous_stream():
+    assert FpGrowthParams().min_support <= 0.0002

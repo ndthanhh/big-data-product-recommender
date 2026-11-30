@@ -94,7 +94,7 @@ Popularity cộng trọng số trên tập học, sắp `score DESC, product_id 
 
 MMR nhận tối đa 200 ứng viên trước khi chọn top K, chuẩn hóa relevance và dùng cosine để phạt trùng nội dung. Không mặc định khẳng định MMR tăng đa dạng trên mọi dữ liệu; [kế hoạch thực nghiệm](EXPERIMENT_PLAN.md) đo cả chất lượng và độ đa dạng.
 
-FP-Growth học trên các giỏ train, mỗi item xuất hiện một lần trong giỏ. API chọn luật có `antecedent_ids` là tập con của giỏ gửi lên, khử trùng consequent, loại item đã có, xếp confidence rồi lift rồi product ID. Thông số thuật toán và ý nghĩa luật theo [Spark FP-Growth 3.5.7](https://spark.apache.org/docs/3.5.7/ml-frequent-pattern-mining.html). Quy tắc tương thích chỉ áp dụng cho các cặp thuộc danh sách quy tắc đã định nghĩa; thiếu thông số cần thiết thì không trả cặp đó. V1 không suy ra tương thích từ tên sản phẩm.
+FP-Growth học tối đa 20.000 giỏ train mới nhất (sắp theo `last_event_at`, rồi `cart_id`), mỗi item xuất hiện một lần trong giỏ. Giới hạn này giữ tín hiệu đồng xuất hiện gần đây khi Bronze tích lũy nhiều giỏ ngẫu nhiên cũ. API chọn luật có `antecedent_ids` là tập con của giỏ gửi lên, khử trùng consequent, loại item đã có, xếp confidence rồi lift rồi product ID. Thông số thuật toán và ý nghĩa luật theo [Spark FP-Growth 3.5.7](https://spark.apache.org/docs/3.5.7/ml-frequent-pattern-mining.html). Quy tắc tương thích chỉ áp dụng cho các cặp thuộc danh sách quy tắc đã định nghĩa; thiếu thông số cần thiết thì không trả cặp đó. V1 không suy ra tương thích từ tên sản phẩm.
 
 ## 5. Chuyển snapshot nguyên tử sang PostgreSQL
 

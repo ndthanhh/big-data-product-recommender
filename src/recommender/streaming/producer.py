@@ -55,17 +55,30 @@ def generate_stream(
         user = rng.choice(users)
         session = f"s_stream_{namespace}_{UUID(int=rng.getrandbits(128), version=4)}"
         cart = f"c_stream_{namespace}_{UUID(int=rng.getrandbits(128), version=4)}"
-        for _ in range(rng.randint(2, 5)):
-            if rng.random() < 0.85:
-                category = (
-                    user.secondary_interest
-                    if user.secondary_interest is not None and rng.random() < 0.25
-                    else user.primary_interest
-                )
+        companion_id: str | None = None
+        for slot in range(rng.randint(2, 5)):
+            if slot == 1 and companion_id is not None:
+                product_id = companion_id
             else:
-                category = rng.choice(categories)
-            product_id = rng.choice(groups[category])
+                if rng.random() < 0.85:
+                    category = (
+                        user.secondary_interest
+                        if user.secondary_interest is not None and rng.random() < 0.25
+                        else user.primary_interest
+                    )
+                else:
+                    category = rng.choice(categories)
+                group = groups[category]
+                index = rng.randrange(len(group))
+                product_id = group[index]
+                if slot == 0 and len(group) > 1:
+                    # Cặp cố định trong cùng nhóm tạo đồng xuất hiện có thể học được.
+                    # Đây là mô phỏng mua cùng, không khẳng định tương thích kỹ thuật.
+                    partner = index + 1 if index % 2 == 0 else index - 1
+                    companion_id = group[partner] if partner < len(group) else group[0]
             depth = rng.choices((1, 2, 3), weights=(0.55, 0.30, 0.15))[0]
+            if slot < 2 and companion_id is not None:
+                depth = max(2, depth)
             for event_type in ("view", "add_to_cart", "purchase")[:depth]:
                 yield Event(
                     event_id=str(

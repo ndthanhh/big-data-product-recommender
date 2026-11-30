@@ -1,8 +1,9 @@
 """Kiểm tra hợp đồng streaming và ranh giới Kafka/S3 hoàn toàn ngoại tuyến."""
 
 import json
+from collections import Counter
 from datetime import UTC, datetime, timedelta
-from itertools import islice
+from itertools import combinations, islice
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -89,6 +90,21 @@ def test_stream_reproducible_funnels_preferences_and_ownership(
         previous.add(event.event_type)
     assert hits / len(events) > 0.8
     assert {e.event_type for e in events} == {"view", "add_to_cart", "purchase"}
+
+
+def test_stream_repeats_product_pairs_for_fpgrowth(inputs: tuple[Path, Path]) -> None:
+    events = stream_events(inputs, 12000)
+    carts: dict[str, set[str]] = {}
+    for event in events:
+        if event.event_type == "add_to_cart":
+            carts.setdefault(event.cart_id, set()).add(event.product_id)
+    pairs = Counter(
+        pair
+        for products in carts.values()
+        for pair in combinations(sorted(products), 2)
+    )
+    assert sum(len(products) >= 2 for products in carts.values()) > 1000
+    assert max(pairs.values()) >= 4
 
 
 def test_producer_dry_run_never_connects(
