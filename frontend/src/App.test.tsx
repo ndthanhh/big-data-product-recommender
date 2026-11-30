@@ -9,6 +9,7 @@ import { Recommendations } from './components';
 import type { Product } from './types';
 
 const product: Product = { product_id: 'bestbuy:1010004', source: 'bestbuy', name: 'DisplayPort adapter', category_id: 'computers_tablets', attributes: { price: '28.99' } };
+const rows = (products: Product[], method: string) => ({ run_id: 'run1', items: products.map((p, i) => ({ product_id: p.product_id, rank: i + 1, score: 1, method })) });
 beforeEach(() => { sessionStorage.clear(); window.scrollTo = vi.fn(); });
 afterEach(cleanup);
 
@@ -16,6 +17,10 @@ function setup() {
   const store = new ShopStore(sessionStorage);
   const client = new ApiClient();
   vi.spyOn(client, 'catalog').mockResolvedValue({ items: [product, { ...product, product_id: 'bestbuy:2', name: 'Audio microphone', category_id: 'audio' }] });
+  vi.spyOn(client, 'popularRows').mockResolvedValue(rows([product], 'popularity'));
+  vi.spyOn(client, 'personalizedRows').mockResolvedValue(rows([], 'als_mmr'));
+  vi.spyOn(client, 'substitutesRows').mockResolvedValue(rows([], 'tfidf'));
+  vi.spyOn(client, 'complementsRows').mockResolvedValue(rows([], 'fpgrowth'));
   vi.spyOn(client, 'personalized').mockResolvedValue({ runId: 'run1', products: [] });
   vi.spyOn(client, 'substitutes').mockResolvedValue({ runId: 'run1', products: [] });
   vi.spyOn(client, 'complements').mockResolvedValue({ runId: 'run1', products: [] });
@@ -51,8 +56,9 @@ it('chooses a random trained user from PostgreSQL for the demo', async () => {
   await user.click(screen.getByRole('button', { name: 'Chọn người dùng mẫu' }));
   await waitFor(() => expect(store.getSnapshot().userId).toBe('u_syn_0007'));
   expect(screen.getByRole('button', { name: 'Thiết lập người dùng' })).toHaveTextContent('u_syn_0007');
-  expect(await screen.findByRole('heading', { name: 'Dành riêng cho bạn' })).toBeVisible();
-  expect(client.personalized).toHaveBeenCalledWith('u_syn_0007', store.getSnapshot().sessionId);
+  expect(store.getSnapshot().page).toBe('catalog');
+  expect(client.popularRows).toHaveBeenCalled();
+  expect(client.personalizedRows).not.toHaveBeenCalled();
   expect(client.randomTrainedUser).toHaveBeenCalledTimes(1);
 });
 
@@ -88,35 +94,93 @@ it('completes an order from cart and confirms its ID', async () => {
   await waitFor(() => expect(client.order).toHaveBeenCalledTimes(1));
   expect(await screen.findByText(/Đặt hàng thành công/)).toBeVisible();
   expect(screen.getByRole('button', { name: 'Giỏ hàng, 0 sản phẩm' })).toBeVisible();
+  vi.mocked(client.complementsRows).mockClear();
+  await user.click(screen.getByRole('button', { name: 'Khám phá sản phẩm' }));
+  await waitFor(() => expect(client.complementsRows).toHaveBeenCalledWith([product.product_id], 50));
 });
 
-it('starts with discovery cards and mixes session recommendations on the next catalog visit', async () => {
+it('returns to All with popularity after changing user from a category', async () => {
+  const { user, store, client } = setup();
+  await user.click(screen.getByRole('button', { name: 'Máy tính & tablet' }));
+  await user.click(screen.getByRole('button', { name: 'Thiết lập người dùng' }));
+  await user.clear(screen.getByRole('textbox', { name: 'Mã người dùng' }));
+  await user.type(screen.getByRole('textbox', { name: 'Mã người dùng' }), 'u_syn_0007');
+  await user.click(screen.getByRole('button', { name: 'Áp dụng' }));
+  expect(store.getSnapshot().page).toBe('catalog');
+  expect(screen.getByRole('button', { name: 'Tất cả' })).toHaveClass('selected');
+  expect(await screen.findByText('1 sản phẩm phổ biến · 1 sản phẩm khám phá')).toBeVisible();
+  expect(client.personalizedRows).not.toHaveBeenCalled();
+});
+
+it('starts with ten popular and ten random cards, then mixes available algorithms on All', async () => {
   const store = new ShopStore(sessionStorage);
   const client = new ApiClient();
   const products: Product[] = Array.from({ length: 40 }, (_, i) => ({ ...product, product_id: `bestbuy:${i}`, name: `Product ${i}` }));
   vi.spyOn(client, 'catalog').mockResolvedValue({ items: products });
-  const personalized = vi.spyOn(client, 'personalized').mockResolvedValue({ runId: 'run1', products: products.slice(20, 30), methods: Object.fromEntries(products.slice(20, 30).map(p => [p.product_id, 'session'])) });
+  vi.spyOn(client, 'popularRows').mockResolvedValue(rows(products.slice(10, 20), 'popularity'));
+  const personalized = vi.spyOn(client, 'personalizedRows').mockImplementation(async (_user, session) => rows(session ? products.slice(30, 40) : products.slice(20, 30), session ? 'session' : 'als_mmr'));
+  vi.spyOn(client, 'substitutesRows').mockResolvedValue(rows(products.slice(0, 10), 'tfidf'));
   vi.spyOn(client, 'substitutes').mockResolvedValue({ runId: 'run1', products: [] });
   vi.spyOn(client, 'complements').mockResolvedValue({ runId: 'run1', products: [] });
+  const productLookup = vi.spyOn(client, 'product');
   vi.spyOn(client, 'event').mockImplementation(async event => ({ event_id: event.event_id }));
   const user = userEvent.setup();
   render(<StrictMode><App store={store} client={client} /></StrictMode>);
-  await screen.findByText('Sản phẩm khám phá được xáo trộn cho phiên này.');
+  await screen.findByText('10 sản phẩm phổ biến · 10 sản phẩm khám phá');
   expect(personalized).not.toHaveBeenCalled();
   expect(document.querySelectorAll('#catalog .product-card')).toHaveLength(20);
-  await user.click(screen.getAllByRole('button', { name: /^Xem Product / })[0]);
+  expect([...document.querySelectorAll('#catalog .product-card')].slice(0, 10).map(card => card.querySelector('.recommendation-method')?.textContent)).toEqual(Array(10).fill('Thuật toán: Phổ biến'));
+  await user.click(screen.getAllByRole('button', { name: /^Xem Product / })[10]);
   await user.click(screen.getByRole('button', { name: 'Khám phá sản phẩm' }));
-  await waitFor(() => expect(personalized).toHaveBeenCalledWith('u1', store.getSnapshot().sessionId, 10));
-  await screen.findByText('10 gợi ý theo phiên · 10 sản phẩm khám phá');
+  await waitFor(() => expect(personalized).toHaveBeenCalledWith('u1', store.getSnapshot().sessionId, 50));
+  await screen.findByText('10 gợi ý từ các thuật toán · 10 sản phẩm khám phá');
   const cards = [...document.querySelectorAll('#catalog .product-card')];
   expect(cards).toHaveLength(20);
-  expect(cards.slice(0, 10).map(card => card.querySelector('.product-title')?.textContent)).toEqual(products.slice(20, 30).map(p => p.name));
   expect(cards.filter(card => card.querySelector('.recommendation-method')?.textContent?.startsWith('Thuật toán:'))).toHaveLength(10);
-  expect(cards[0].querySelector('.recommendation-method')?.textContent).toBe('Thuật toán: Kết hợp theo phiên');
+  expect(new Set(cards.slice(0, 10).map(card => card.querySelector('.recommendation-method')?.textContent))).toEqual(new Set(['Thuật toán: Kết hợp theo phiên', 'Thuật toán: TF-IDF', 'Thuật toán: ALS + MMR', 'Thuật toán: Phổ biến']));
   expect(new Set(cards.map(card => card.querySelector('.product-title')?.textContent)).size).toBe(20);
-  expect(screen.queryByRole('heading', { name: 'Dành riêng cho bạn' })).not.toBeInTheDocument();
+  expect(productLookup).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Giỏ hàng của tôi' }));
-  expect(await screen.findByRole('heading', { name: 'Dành riêng cho bạn' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Dành riêng cho bạn' })).not.toBeInTheDocument();
+});
+
+it('waits for all catalog pages before showing the ten popular cards', async () => {
+  const store = new ShopStore(sessionStorage);
+  const client = new ApiClient();
+  const products: Product[] = Array.from({ length: 120 }, (_, i) => ({ ...product, product_id: `bestbuy:${i}`, name: `Product ${i}` }));
+  let finishCatalog!: (value: { items: Product[] }) => void;
+  vi.spyOn(client, 'catalog').mockImplementation(offset => offset === 0
+    ? Promise.resolve({ items: products.slice(0, 100) })
+    : new Promise(resolve => { finishCatalog = resolve; }));
+  vi.spyOn(client, 'popularRows').mockResolvedValue(rows(products.slice(110, 120), 'popularity'));
+  vi.spyOn(client, 'event').mockImplementation(async event => ({ event_id: event.event_id }));
+  render(<StrictMode><App store={store} client={client} /></StrictMode>);
+  await waitFor(() => expect(client.catalog).toHaveBeenCalledTimes(2));
+  expect(client.popularRows).not.toHaveBeenCalled();
+  expect(document.querySelectorAll('#catalog article.product-card')).toHaveLength(0);
+  expect(screen.getByText('Đang tải danh mục và gợi ý...')).toBeVisible();
+  finishCatalog({ items: products.slice(100) });
+  expect(await screen.findByText('10 sản phẩm phổ biến · 10 sản phẩm khám phá')).toBeVisible();
+  expect(document.querySelectorAll('#catalog article.product-card')).toHaveLength(20);
+});
+
+it('shows a retry notice when one recommendation algorithm fails', async () => {
+  const { user, client } = setup();
+  vi.mocked(client.personalizedRows).mockRejectedValue(new Error('Model tạm lỗi'));
+  await user.click(await screen.findByRole('button', { name: 'Xem DisplayPort adapter' }));
+  await user.click(screen.getByRole('button', { name: 'Khám phá sản phẩm' }));
+  expect(await screen.findByText(/Một số thuật toán chưa tải được/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Thử lại' })).toBeVisible();
+});
+
+it('shows only FP-Growth suggestions in the cart', async () => {
+  const { user, client } = setup();
+  vi.mocked(client.complements).mockResolvedValue({ runId: 'run1', products: [{ ...product, product_id: 'bestbuy:2', name: 'Audio microphone' }], methods: { 'bestbuy:2': 'fpgrowth' } });
+  await user.click(await screen.findByRole('button', { name: 'Thêm vào giỏ: DisplayPort adapter' }));
+  await user.click(screen.getByRole('button', { name: 'Giỏ hàng, 1 sản phẩm' }));
+  expect(await screen.findByRole('heading', { name: 'Hoàn thiện lựa chọn của bạn' })).toBeVisible();
+  expect(await screen.findByText('Thuật toán: FP-Growth')).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Dành riêng cho bạn' })).not.toBeInTheDocument();
 });
 
 it('shows ten recommended products with the method used for each one', async () => {

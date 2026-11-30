@@ -1,6 +1,37 @@
-import type { Product } from './types';
+import type { Product, ResolvedRecommendations } from './types';
 
 const PAGE_SIZE = 20;
+const methodPriority: Record<string, number> = { session: 0, fpgrowth: 1, tfidf: 2, als_mmr: 3, als: 4, popularity: 5 };
+
+export function combineRecommendationSources(sources: ResolvedRecommendations[], limit = 10, blockedIds: string[] = []): ResolvedRecommendations {
+  const runId = sources.find(source => source.runId)?.runId || '';
+  const blocked = new Set(blockedIds);
+  const candidates = sources.filter(source => source.runId === runId).flatMap(source => source.products.map(product => ({ product, method: source.methods?.[product.product_id] || '' })));
+  candidates.sort((a, b) => (methodPriority[a.method] ?? 99) - (methodPriority[b.method] ?? 99));
+  const groups = new Map<string, Product[]>();
+  const seen = new Set(blocked);
+  for (const { product, method } of candidates) {
+    if (!method || seen.has(product.product_id)) continue;
+    seen.add(product.product_id);
+    if (!groups.has(method)) groups.set(method, []);
+    groups.get(method)!.push(product);
+  }
+  const products: Product[] = [];
+  const methods: Record<string, string> = {};
+  while (products.length < limit) {
+    let added = false;
+    for (const [method, group] of groups) {
+      const product = group.shift();
+      if (!product) continue;
+      products.push(product);
+      methods[product.product_id] = method;
+      added = true;
+      if (products.length === limit) break;
+    }
+    if (!added) break;
+  }
+  return { runId, products, methods };
+}
 
 function hash(text: string) {
   let value = 2166136261;

@@ -16,13 +16,16 @@ const methodNames: Record<string, string> = {
   popularity: 'Phổ biến', session: 'Kết hợp theo phiên',
 };
 
-interface CardProps { product: Product; inCart: boolean; open: (p: Product) => void; add: (p: Product) => void; eager?: boolean; recommendationMethod?: string }
-export function ProductCard({ product, inCart, open, add, eager, recommendationMethod }: CardProps) {
+interface CardProps { product: Product; inCart: boolean; open: (p: Product) => void; add: (p: Product) => void; eager?: boolean; recommendationMethod?: string; catalogSource?: 'random' | 'catalog' }
+export function ProductCard({ product, inCart, open, add, eager, recommendationMethod, catalogSource = 'catalog' }: CardProps) {
+  const sourceLine = recommendationMethod !== undefined
+    ? `Thuật toán: ${methodNames[recommendationMethod] || recommendationMethod || 'Chưa rõ'}`
+    : `Nguồn: ${catalogSource === 'random' ? 'Khám phá ngẫu nhiên' : 'Danh mục sản phẩm'}`;
   return <article className="product-card">
     <button className="image-button" onClick={() => open(product)} aria-label={`Xem ${product.name}`}><ProductImage product={product} eager={eager} /></button>
     <div className="card-body"><span className="product-category">{categoryName(product.category_id)}</span>
       <button className="product-title" onClick={() => open(product)} title={product.name}>{product.name}</button>
-      {recommendationMethod !== undefined && <span className="recommendation-method">Thuật toán: {methodNames[recommendationMethod] || recommendationMethod || 'Chưa rõ'}</span>}
+      <span className="recommendation-method">{sourceLine}</span>
       <div className={`product-price ${priceLabel(product) === 'Chưa có giá' ? 'unknown' : ''}`}>{priceLabel(product)}</div>
       <button className={`add-button ${inCart ? 'added' : ''}`} disabled={inCart} onClick={() => add(product)} aria-label={`${inCart ? 'Đã trong giỏ' : 'Thêm vào giỏ'}: ${product.name}`}>
         {inCart ? <Check size={16} /> : <Plus size={16} />}{inCart ? 'Đã trong giỏ' : 'Thêm vào giỏ'}

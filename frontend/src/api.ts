@@ -58,19 +58,34 @@ export class ApiClient {
     throw new ApiError('Danh mục vừa thay đổi. Hãy tải lại gợi ý.');
   }
 
-  personalized(user: string, session?: string, limit = 10) {
+  personalizedRows(user: string, session?: string, limit = 10) {
     const params = new URLSearchParams({ user_id: user, limit: String(limit) });
     if (session) params.set('session_id', session);
-    return this.resolveRecommendations(() => this.request(`/recommendations/personalized?${params}`));
+    return this.request<RecommendationResponse>(`/recommendations/personalized?${params}`);
+  }
+  personalized(user: string, session?: string, limit = 10) {
+    return this.resolveRecommendations(() => this.personalizedRows(user, session, limit));
+  }
+  popularRows(limit = 10) {
+    return this.request<RecommendationResponse>(`/recommendations/popular?${new URLSearchParams({ limit: String(limit) })}`);
+  }
+  popular(limit = 10) {
+    return this.resolveRecommendations(() => this.popularRows(limit));
   }
   randomTrainedUser() {
     return this.request<{ user_id: string; run_id: string }>('/users/random-trained');
   }
-  substitutes(id: string) {
-    return this.resolveRecommendations(() => this.request(`/recommendations/substitutes?${new URLSearchParams({ product_id: id, limit: '10' })}`));
+  substitutesRows(id: string, limit = 10) {
+    return this.request<RecommendationResponse>(`/recommendations/substitutes?${new URLSearchParams({ product_id: id, limit: String(limit) })}`);
   }
-  complements(ids: string[]) {
-    return this.resolveRecommendations(() => this.request('/recommendations/complements', { method: 'POST', body: JSON.stringify({ product_ids: ids, limit: 10 }) }));
+  substitutes(id: string, limit = 10) {
+    return this.resolveRecommendations(() => this.substitutesRows(id, limit));
+  }
+  complementsRows(ids: string[], limit = 10) {
+    return this.request<RecommendationResponse>('/recommendations/complements', { method: 'POST', body: JSON.stringify({ product_ids: ids, limit }) });
+  }
+  complements(ids: string[], limit = 10) {
+    return this.resolveRecommendations(() => this.complementsRows(ids, limit));
   }
   event = (payload: EventPayload) => this.request<{ event_id: string }>('/events', { method: 'POST', body: JSON.stringify(payload) });
   order = (payload: OrderRequest) => this.request<OrderResponse>('/orders', { method: 'POST', body: JSON.stringify(payload) });

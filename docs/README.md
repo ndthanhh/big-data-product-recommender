@@ -277,6 +277,8 @@ Luồng upload/download đã được kiểm tra bằng hai client trên máy ph
 
 Lệnh tự áp migration và upsert các hồ sơ từ `data/bronze/users/users.jsonl`; có thể chỉ định `--input` nếu file nằm nơi khác. API chỉ chọn user có hồ sơ **và** có gợi ý cá nhân hóa trong active run, nên cần import snapshot model trước. Mỗi lần bộ sinh thêm user mới, chạy lại lệnh để đồng bộ hồ sơ nếu muốn user đó tham gia nút chọn mẫu.
 
+Trên storefront React, đổi user đưa về tab **Tất cả**: trang đầu lấy 10 sản phẩm phổ biến và 10 sản phẩm khám phá ngẫu nhiên. Sau khi xem, thêm giỏ hoặc mua, tab này trộn tối đa 10 gợi ý từ những thuật toán có đầu vào phù hợp (batch cá nhân hóa, session, TF-IDF, FP-Growth, popularity) với tối đa 10 sản phẩm khám phá. Giỏ hàng chỉ hiển thị gợi ý mua kèm FP-Growth khi còn sản phẩm; thiếu luật phù hợp thì danh sách mua kèm rỗng.
+
 ### FP-Growth của Thành
 
 `python -m recommender.ranking.fpgrowth --baskets data/gold/<run>/baskets --output data/models/<run>-fpgrowth` lưu model, association_rules Parquet và parameters.json. Baskets phải cùng run; chỉ giỏ có ít nhất hai item sau dedup được fit. Pháp đưa các file rules vào manifest Gold cùng catalog/run và checksum. [Spark 3.5.7](https://spark.apache.org/docs/3.5.7/ml-frequent-pattern-mining.html) phát luật một consequent. Không có rules hợp lệ thì API mua kèm trả rỗng.

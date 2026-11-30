@@ -93,6 +93,12 @@ def personalized(conn, run, query):
     return ranked(batch + popular, seen, catalog, query.limit)
 
 
+def popular(conn, run, limit):
+    return ranked(
+        items(conn, run, "popular", "global"), set(), product_rows(conn, run), limit
+    )
+
+
 def substitutes(conn, run, query):
     catalog = product_rows(conn, run)
     if query.product_id not in catalog:

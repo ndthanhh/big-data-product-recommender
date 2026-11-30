@@ -16,6 +16,12 @@ from recommender.schemas import (
 router = APIRouter(prefix="/api/v1/recommendations")
 
 
+@router.get("/popular", response_model=RecommendationResponse)
+def popular(request: Request, limit: int = Query(10, ge=1, le=50)):
+    with read_snapshot(request.app.state.database_url) as (conn, run):
+        return {"run_id": run, "items": serving.popular(conn, run, limit)}
+
+
 @router.get("/personalized", response_model=RecommendationResponse)
 def personalized(
     request: Request,

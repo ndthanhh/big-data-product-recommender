@@ -32,6 +32,17 @@ def test_personalized_filters_seen_and_appends_popularity(db_url, tmp_path):
     )
 
 
+def test_popular_endpoint_returns_only_popularity_from_active_run(db_url, tmp_path):
+    client = client_for(db_url, tmp_path)
+    response = client.get("/api/v1/recommendations/popular?limit=2")
+    assert response.status_code == 200
+    assert response.json()["run_id"] == "fixture_run"
+    assert len(response.json()["items"]) == 2
+    assert [item["rank"] for item in response.json()["items"]] == [1, 2]
+    assert {item["method"] for item in response.json()["items"]} == {"popularity"}
+    assert client.get("/api/v1/recommendations/popular?limit=0").status_code == 422
+
+
 def test_substitutes_and_complements(db_url, tmp_path):
     c = client_for(db_url, tmp_path)
     assert (

@@ -4,6 +4,22 @@ import { ApiClient, ApiError } from './api';
 const product = (id: string) => ({ product_id: id, name: id, category_id: 'audio', source: 'sample', attributes: {} });
 
 describe('recommendation metadata', () => {
+  it('loads popularity from its own endpoint', async () => {
+    const fetcher = vi.fn(async (url: string) => url.includes('/products/')
+      ? new Response(JSON.stringify(product('a')))
+      : new Response(JSON.stringify({ run_id: 'run1', items: [{ product_id: 'a', rank: 1, score: 1, method: 'popularity' }] })));
+    const result = await new ApiClient(fetcher as typeof fetch).popular();
+    expect(result.methods?.a).toBe('popularity');
+    expect(fetcher.mock.calls.map(([url]) => url)).toContain('/api/v1/recommendations/popular?limit=10');
+  });
+
+  it('loads candidate rows without fetching metadata for every product', async () => {
+    const fetcher = vi.fn(async (_url: string) => new Response(JSON.stringify({ run_id: 'run1', items: [{ product_id: 'a', rank: 1, score: 1, method: 'als_mmr' }] })));
+    const result = await new ApiClient(fetcher as typeof fetch).personalizedRows('u1', 'session1', 50);
+    expect(result.items[0].method).toBe('als_mmr');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0][0]).toBe('/api/v1/recommendations/personalized?user_id=u1&limit=50&session_id=session1');
+  });
   it('fetches metadata concurrently, preserving ranking and caching by run', async () => {
     const started: string[] = [];
     const resolve: Array<() => void> = [];

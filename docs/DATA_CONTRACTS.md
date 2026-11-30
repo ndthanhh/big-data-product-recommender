@@ -356,6 +356,8 @@ Ví dụ conflict:
 
 `GET /api/v1/users/random-trained` chọn ngẫu nhiên `user_id` có hồ sơ trong PostgreSQL và có ít nhất một `recommendation_items` loại `personalized` trong active run. Phản hồi `{user_id, run_id}`; chưa có snapshot trả 503, không có user phù hợp trả 404. Giao diện dùng ID này để bắt đầu phiên demo mới.
 
+`GET /api/v1/recommendations/popular?limit=10` đọc trực tiếp top popularity của active run, không áp bộ lọc seen theo user. `limit` hợp lệ từ 1 đến 50; phản hồi dùng envelope gợi ý chung và `method=popularity`. Trang Tất cả dùng endpoint này khi bắt đầu hoặc đổi user.
+
 | Query | Kiểu/default | Ràng buộc |
 | --- | --- | --- |
 | `user_id` | string, bắt buộc | ID hợp lệ; user mới không phải lỗi. |
@@ -363,6 +365,8 @@ Ví dụ conflict:
 | `session_id` | string hoặc không gửi | Nếu gửi phải là ID không rỗng; chỉ đọc đúng user và session. |
 
 Không session: lấy personalized của user, lọc seen của snapshot và catalog; bù bằng popularity chưa trùng, chưa seen. Giữ thứ tự ứng viên chính rồi mới fallback; không xếp lại theo hai thang score khác nhau. User mới nhận popularity. Nếu session tồn tại dưới user khác trả 409 `IDENTITY_CONFLICT`; session chưa có event hợp lệ dùng batch. Có session và có tín hiệu thì áp dụng mục 7.3.
+
+Storefront trộn tối đa 10 gợi ý theo lượt giữa các phương pháp còn ứng viên hợp lệ, rồi thêm tối đa 10 sản phẩm khám phá. Khi chưa có tương tác, 10 gợi ý đầu lấy từ popularity. Sau tương tác, nguồn có thể gồm personalized batch, session, substitutes TF-IDF, complements FP-Growth và popularity. Trang chờ catalog tải đầy đủ rồi tra metadata từ catalog đã có, không phát sinh hàng trăm request lấy chi tiết sản phẩm. Các nhóm điểm không được cộng trực tiếp; sản phẩm trùng chỉ hiện một lần và nguồn phải cùng `run_id`. Giỏ hàng chỉ hiển thị complements FP-Growth khi có sản phẩm.
 
 Thành công `200` với envelope gợi ý. `items=[]` hợp lệ nếu hết ứng viên. Lỗi `422`, `409`, `503`; không trả 404 cho user mới.
 

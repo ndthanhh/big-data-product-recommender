@@ -36,5 +36,5 @@ export interface RecommendationResponse {
   items: { product_id: string; rank: number; score: number; method: string }[];
 }
 
-export interface ResolvedRecommendations { runId: string; products: Product[]; methods?: Record<string, string> }
+export interface ResolvedRecommendations { runId: string; products: Product[]; methods?: Record<string, string>; partialFailures?: number }
 export type Page = 'catalog' | 'detail' | 'cart';
