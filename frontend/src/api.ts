@@ -63,6 +63,9 @@ export class ApiClient {
     if (session) params.set('session_id', session);
     return this.resolveRecommendations(() => this.request(`/recommendations/personalized?${params}`));
   }
+  randomTrainedUser() {
+    return this.request<{ user_id: string; run_id: string }>('/users/random-trained');
+  }
   substitutes(id: string) {
     return this.resolveRecommendations(() => this.request(`/recommendations/substitutes?${new URLSearchParams({ product_id: id, limit: '10' })}`));
   }

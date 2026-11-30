@@ -23,6 +23,7 @@ export default function App({ store = shopStore, client = api }: { store?: ShopS
   const [settings, setSettings] = useState(false);
   const [userDraft, setUserDraft] = useState(state.userId);
   const [userError, setUserError] = useState('');
+  const [randomUserLoading, setRandomUserLoading] = useState(false);
   const [toast, setToast] = useState('');
   useEffect(() => { setUserDraft(state.userId); }, [state.userId]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 3000); return () => clearTimeout(timer); }, [toast]);
@@ -52,6 +53,21 @@ export default function App({ store = shopStore, client = api }: { store?: ShopS
   function add(product: Product) { if (store.getSnapshot().orderAttempt) { setToast('Hãy hoàn tất đơn đang chờ trước khi sửa giỏ.'); return; } store.add(product); setToast(`Đã thêm ${product.name} vào giỏ`); void store.flush(client.event); }
   function home(refresh: unknown = true) { store.navigate('catalog', refresh !== false); }
   function chooseCategory(value: string) { setCategory(value); setPage(0); home(false); }
+  async function chooseRandomUser() {
+    setRandomUserLoading(true);
+    setUserError('');
+    try {
+      const { user_id } = await client.randomTrainedUser();
+      store.changeUser(user_id);
+      store.navigate('cart');
+      setSettings(false);
+      void store.flush(client.event);
+    } catch (error) {
+      setUserError((error as Error).message);
+    } finally {
+      setRandomUserLoading(false);
+    }
+  }
 
   return <>
     <header className="site-header">
@@ -64,7 +80,7 @@ export default function App({ store = shopStore, client = api }: { store?: ShopS
       <nav className="container quick-nav" aria-label="Điều hướng chính"><button className={state.page === 'catalog' ? 'current' : ''} onClick={() => home()}><LayoutGrid size={16} />Khám phá sản phẩm</button><button className={state.page === 'detail' ? 'current' : ''} disabled={!state.selected} onClick={() => { store.navigate('detail'); void store.flush(client.event); }}>Sản phẩm đang xem</button><button className={state.page === 'cart' ? 'current' : ''} onClick={() => store.navigate('cart')}>Giỏ hàng của tôi</button><span className="nav-tag"><Zap size={14} />Dành riêng cho bạn</span></nav>
     </header>
 
-    {settings && <div className="container"><section className="settings-panel" aria-label="Thiết lập trải nghiệm"><div><Settings2 size={20} /><h2>Thiết lập trải nghiệm</h2><span className="demo-label">USER DEMO</span></div><form onSubmit={e => { e.preventDefault(); try { store.changeUser(userDraft); setUserError(''); setSettings(false); void store.flush(client.event); } catch (error) { setUserError((error as Error).message); } }}><label htmlFor="demo-user">Mã người dùng</label><input id="demo-user" value={userDraft} maxLength={128} onChange={e => setUserDraft(e.target.value)} /><button className="button primary" type="submit">Áp dụng</button></form><label className="session-toggle"><input type="checkbox" checked={state.useSession} onChange={e => store.toggleSession(e.target.checked)} /><span>Cập nhật gợi ý theo tương tác trong phiên</span></label>{userError && <p role="alert" className="form-error">{userError}</p>}<p className="muted">Đổi người dùng sẽ bắt đầu phiên và giỏ mới. Đây là mã demo, chưa phải tài khoản đăng nhập.</p></section></div>}
+    {settings && <div className="container"><section className="settings-panel" aria-label="Thiết lập trải nghiệm"><div><Settings2 size={20} /><h2>Thiết lập trải nghiệm</h2><span className="demo-label">USER DEMO</span></div><form onSubmit={e => { e.preventDefault(); try { store.changeUser(userDraft); setUserError(''); setSettings(false); void store.flush(client.event); } catch (error) { setUserError((error as Error).message); } }}><label htmlFor="demo-user">Mã người dùng</label><input id="demo-user" value={userDraft} maxLength={128} onChange={e => setUserDraft(e.target.value)} /><button className="button primary" type="submit">Áp dụng</button><button className="button secondary" type="button" disabled={randomUserLoading} onClick={() => void chooseRandomUser()}>{randomUserLoading ? 'Đang chọn...' : 'Chọn người dùng mẫu'}</button></form><label className="session-toggle"><input type="checkbox" checked={state.useSession} onChange={e => store.toggleSession(e.target.checked)} /><span>Cập nhật gợi ý theo tương tác trong phiên</span></label>{userError && <p role="alert" className="form-error">{userError}</p>}<p className="muted">Đổi người dùng sẽ bắt đầu phiên và giỏ mới. Đây là mã demo, chưa phải tài khoản đăng nhập.</p></section></div>}
 
     <main className="container">
       {state.error && <ErrorNotice message={`${state.pending.length} sự kiện đang chờ gửi. ${state.error}`} retry={() => { void store.flush(client.event); }} />}

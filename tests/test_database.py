@@ -44,8 +44,9 @@ def test_migration_is_repeatable_and_utc(db_url):
             "seen_products",
             "recommendation_items",
             "association_rules",
+            "users",
         } <= tables
-        assert conn.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM schema_migrations").fetchone()[0] == 3
 
 
 @pytest.mark.parametrize("score", [float("nan"), float("inf"), -float("inf")])

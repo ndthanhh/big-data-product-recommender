@@ -44,6 +44,18 @@ it('updates cart immediately, sends only one add event and does not reload catal
   expect(send).toHaveBeenCalledTimes(1);
 });
 
+it('chooses a random trained user from PostgreSQL for the demo', async () => {
+  const { user, store, client } = setup();
+  vi.spyOn(client, 'randomTrainedUser').mockResolvedValue({ user_id: 'u_syn_0007', run_id: 'run1' });
+  await user.click(screen.getByRole('button', { name: 'Thiết lập người dùng' }));
+  await user.click(screen.getByRole('button', { name: 'Chọn người dùng mẫu' }));
+  await waitFor(() => expect(store.getSnapshot().userId).toBe('u_syn_0007'));
+  expect(screen.getByRole('button', { name: 'Thiết lập người dùng' })).toHaveTextContent('u_syn_0007');
+  expect(await screen.findByRole('heading', { name: 'Dành riêng cho bạn' })).toBeVisible();
+  expect(client.personalized).toHaveBeenCalledWith('u_syn_0007', store.getSnapshot().sessionId);
+  expect(client.randomTrainedUser).toHaveBeenCalledTimes(1);
+});
+
 it('search and category navigation never create behavioral events', async () => {
   const { user, send, client } = setup();
   await screen.findByRole('button', { name: 'Xem DisplayPort adapter' });
@@ -99,7 +111,7 @@ it('starts with discovery cards and mixes session recommendations on the next ca
   const cards = [...document.querySelectorAll('#catalog .product-card')];
   expect(cards).toHaveLength(20);
   expect(cards.slice(0, 10).map(card => card.querySelector('.product-title')?.textContent)).toEqual(products.slice(20, 30).map(p => p.name));
-  expect(cards.filter(card => card.querySelector('.recommendation-method'))).toHaveLength(10);
+  expect(cards.filter(card => card.querySelector('.recommendation-method')?.textContent?.startsWith('Thuật toán:'))).toHaveLength(10);
   expect(cards[0].querySelector('.recommendation-method')?.textContent).toBe('Thuật toán: Kết hợp theo phiên');
   expect(new Set(cards.map(card => card.querySelector('.product-title')?.textContent)).size).toBe(20);
   expect(screen.queryByRole('heading', { name: 'Dành riêng cho bạn' })).not.toBeInTheDocument();

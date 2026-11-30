@@ -87,7 +87,7 @@ def db_url():
     with connect(url) as conn:
         conn.execute("UPDATE serving_state SET active_run_id=NULL")
         conn.execute(
-            "TRUNCATE batch_runs, products, events, recommendation_items, seen_products, association_rules CASCADE"
+            "TRUNCATE batch_runs, products, events, recommendation_items, seen_products, association_rules, users CASCADE"
         )
         conn.execute("INSERT INTO serving_state(singleton_id) VALUES(1)")
     return url

@@ -4,7 +4,7 @@
 
 ## 1. Phạm vi và quy ước chung
 
-Đây là nguồn đặc tả chuẩn cho schema/fixture T02, bộ sinh T03, ETL T04, ranking T05–T07 và PostgreSQL/API T08–T10 trong [PLAN.md](../PLAN.md). Cấu trúc JSONL vẫn ghi `schema_version=1` ở manifest; không thêm trường version vào từng event. Ngữ nghĩa hành vi hiện là phiên bản 2, với mốc chuyển đổi lưu tại `data/runtime/retrain_state.json`. Migration `002_demo_orders.sql` mở rộng enum và thêm bảng đơn hàng.
+Đây là nguồn đặc tả chuẩn cho schema/fixture T02, bộ sinh T03, ETL T04, ranking T05–T07 và PostgreSQL/API T08–T10 trong [PLAN.md](../PLAN.md). Cấu trúc JSONL vẫn ghi `schema_version=1` ở manifest; không thêm trường version vào từng event. Ngữ nghĩa hành vi hiện là phiên bản 2, với mốc chuyển đổi lưu tại `data/runtime/retrain_state.json`. Migration `002_demo_orders.sql` mở rộng enum và thêm bảng đơn hàng; `003_demo_users.sql` thêm hồ sơ người dùng demo.
 
 | Quy ước | Giá trị v1 |
 | --- | --- |
@@ -94,8 +94,9 @@ Manifest là object JSON có các trường sau. Một phiên bản chỉ đư�
 
 Vị trí: `data/bronze/users/users.jsonl`; seed JSON array tại
 `data/raw/users_1000.json`. `UserProfile` kế thừa `ContractModel`: strict,
-forbid extra, không ép kiểu primitive. Profiles là dữ liệu giả lập phục vụ bộ sinh,
-không bổ sung bảng tài khoản hoặc thay đổi payload Event/API v1.
+forbid extra, không ép kiểu primitive. Profiles là dữ liệu giả lập phục vụ bộ sinh;
+`python -m recommender.api.seed_users` nạp bản sao vào PostgreSQL cho demo.
+Đây chưa phải tài khoản đăng nhập và không thay đổi payload Event/API v1.
 
 | Trường | Kiểu JSON | Ràng buộc |
 | --- | --- | --- |
@@ -199,7 +200,7 @@ Manifest Gold có `schema_version`, `run_id`, `dataset_version`, `created_at`, `
 
 Bốn bảng phục vụ bắt buộc: `products`, `recommendation_items`, `seen_products`, `association_rules`; bảng rỗng phải có schema, số dòng 0 được ghi trong `counts`. Model và ánh xạ bắt buộc khi run dùng thuật toán tương ứng. Fingerprint run là SHA-256 của byte `manifest.json`; manifest không chứa checksum của chính nó. Cùng run ID phải có cùng fingerprint; nội dung mới phải tạo run mới.
 
-## 5. PostgreSQL: bảy bảng phục vụ
+## 5. PostgreSQL: bảng phục vụ và hồ sơ demo
 
 Đây là đặc tả cho migration T08. Mọi cột mặc định `NOT NULL` trừ cột ghi `NULL`. ID dùng `TEXT COLLATE "C"` và ràng buộc độ dài mục 1. Timestamp dùng `TIMESTAMPTZ`. FK mặc định `ON DELETE RESTRICT`; không cascade xóa lịch sử khi đổi run.
 
@@ -261,6 +262,10 @@ Index `(user_id, session_id, event_at DESC, received_at DESC, event_id)` cho tí
 ### 5.4a. Đơn hàng demo (migration `002_demo_orders.sql`)
 
 `orders` có `order_id` UUID PK, `user_id`, `session_id`, `cart_id` UNIQUE, `catalog_run_id` FK, `status='completed'`, `created_at`. `order_items` có PK `(order_id, product_id)` và FK kép tới sản phẩm của catalog tại lúc đặt. `POST /api/v1/orders` nhận `{order_id,user_id,session_id,cart_id,product_ids}` với danh sách 1–100 ID không trùng. Server kiểm tra chủ sở hữu giỏ/phiên và sản phẩm, sau đó ghi đơn cùng một event `purchase` cho từng món trong một transaction. Gửi lại cùng `order_id` và cùng nội dung trả 200, không tạo thêm sự kiện; mã đơn hoặc giỏ đã dùng cho nội dung khác trả 409. Client không được gửi trực tiếp `purchase` qua `POST /api/v1/events`. Đơn demo hoàn tất ngay, không thực hiện thanh toán hay xuất hóa đơn.
+
+### 5.4b. `users` demo (migration `003_demo_users.sql`)
+
+`users` lưu `user_id` (PK), `name`, `gender`, `age`, `city`, `primary_interest`, `secondary_interest`, `created_at`, `imported_at`. Lệnh seed đọc và kiểm tra Bronze JSONL rồi upsert theo `user_id`; chạy lại không tạo bản ghi trùng. Bảng này dùng để chọn user mẫu cho bản demo, không phải hệ thống tài khoản. `events.user_id` và `orders.user_id` chưa có FK tới `users`: ô nhập ID tùy ý và hành vi của user mới vẫn hoạt động. Mô hình chỉ được huấn luyện từ sự kiện trong Data Lake; thêm hồ sơ vào bảng không tự tạo gợi ý cá nhân hóa.
 
 ### 5.5. `recommendation_items`
 
@@ -337,7 +342,7 @@ Thứ tự xử lý bắt buộc:
 
 1. Validate đầy đủ body; chuẩn hóa UUID, datetime về UTC và `cart_id` thiếu thành null. So sánh payload theo giá trị chuẩn hóa, không theo thứ tự key hoặc byte JSON. `Z` và `+00:00` biểu diễn cùng thời điểm là tương đương.
 2. Mở transaction, lấy advisory transaction lock theo UUID trước lookup để tuần tự hóa request cùng ID. Nếu `event_id` đã có: so sánh cả tám trường nghiệp vụ. Giống trả 200, khác trả 409. Không xét lại membership catalog để một retry hợp lệ vẫn thành công sau khi snapshot thay đổi. `received_at`/`catalog_run_id` không tham gia so sánh.
-3. Với event mới: kiểm tra active run, sản phẩm tồn tại, quan hệ user–session–cart. Không có bảng users; user mới hợp lệ nếu ID đúng schema. ID sản phẩm không có trả 404, chưa có snapshot trả 503, sai chủ sở hữu trả 409.
+3. Với event mới: kiểm tra active run, sản phẩm tồn tại, quan hệ user–session–cart. Không bắt buộc user có trong bảng `users`; user mới hợp lệ nếu ID đúng schema. ID sản phẩm không có trả 404, chưa có snapshot trả 503, sai chủ sở hữu trả 409.
 4. INSERT dùng `ON CONFLICT (event_id) DO NOTHING` làm bảo vệ cuối ở DB; nếu không insert được thì đọc payload của bản ghi thắng sau khi transaction đó commit và so sánh lại. Event write dùng `READ COMMITTED` để câu SELECT tiếp theo nhìn thấy bản ghi thắng. Luôn lấy khóa event ID trước, rồi khóa session/cart theo thứ tự cố định; các khóa này bảo vệ kiểm tra chủ sở hữu giữa các UUID khác nhau.
 5. Chỉ trả 201 sau commit thành công. DB không commit được trả 503; client retry cùng UUID để xác định kết quả sau mất kết nối. Không cập nhật payload hoặc received_at của bản ghi đã có.
 
@@ -348,6 +353,8 @@ Ví dụ conflict:
 ```
 
 ### 6.5. `GET /api/v1/recommendations/personalized`
+
+`GET /api/v1/users/random-trained` chọn ngẫu nhiên `user_id` có hồ sơ trong PostgreSQL và có ít nhất một `recommendation_items` loại `personalized` trong active run. Phản hồi `{user_id, run_id}`; chưa có snapshot trả 503, không có user phù hợp trả 404. Giao diện dùng ID này để bắt đầu phiên demo mới.
 
 | Query | Kiểu/default | Ràng buộc |
 | --- | --- | --- |
