@@ -37,4 +37,7 @@ export interface RecommendationResponse {
 }
 
 export interface ResolvedRecommendations { runId: string; products: Product[]; methods?: Record<string, string>; partialFailures?: number }
-export type Page = 'catalog' | 'detail' | 'cart';
+export interface EvaluationMetric { split: string; model: string; cohort: string; status: string; users?: number; labels?: number; recall_at_10?: number | null; ndcg_at_10?: number | null; ild?: number | null; coverage?: number | null; fallback_rate?: number | null }
+export interface EvaluationComplement { split: string; status: string; carts: number; hit_at_10?: number | null; carts_with_prediction?: number | null; mean_confidence_of_hits?: number | null; rules: number; baskets_fit: number; baskets_single_item: number }
+export interface EvaluationReport { run_id: string; dataset_version: string; created_at: string; split: Record<string, string>; k: number; metrics: EvaluationMetric[]; complements: EvaluationComplement[]; samples: Record<string, { users: number; labels: number; dropped?: Record<string, number> }>; timings: { stage: string; seconds?: number | null; status: string; config?: string }[] }
+export type Page = 'catalog' | 'detail' | 'cart' | 'evaluation';

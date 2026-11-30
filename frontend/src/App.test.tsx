@@ -24,6 +24,7 @@ function setup() {
   vi.spyOn(client, 'personalized').mockResolvedValue({ runId: 'run1', products: [] });
   vi.spyOn(client, 'substitutes').mockResolvedValue({ runId: 'run1', products: [] });
   vi.spyOn(client, 'complements').mockResolvedValue({ runId: 'run1', products: [] });
+  vi.spyOn(client, 'evaluation').mockResolvedValue({ run_id: 'eval1', dataset_version: 'ds1', created_at: '2026-11-01T00:00:00Z', split: {}, k: 10, metrics: [{ split: 'test', model: 'als_mmr', cohort: 'all', status: 'ok', recall_at_10: 0.4, ndcg_at_10: 0.3, coverage: 0.2, ild: 0.5, fallback_rate: 0.1 }], complements: [{ split: 'test', status: 'ok', carts: 10, hit_at_10: 0.6, carts_with_prediction: 0.8, rules: 12, baskets_fit: 20, baskets_single_item: 1 }], samples: { test: { users: 10, labels: 12 } }, timings: [] });
   const send = vi.spyOn(client, 'event').mockImplementation(async event => ({ event_id: event.event_id }));
   vi.spyOn(client, 'order').mockImplementation(async order => ({ order_id: order.order_id, status: 'completed', product_ids: order.product_ids, created_at: new Date().toISOString() }));
   render(<StrictMode><App store={store} client={client} /></StrictMode>);
@@ -60,6 +61,15 @@ it('chooses a random trained user from PostgreSQL for the demo', async () => {
   expect(client.popularRows).toHaveBeenCalled();
   expect(client.personalizedRows).not.toHaveBeenCalled();
   expect(client.randomTrainedUser).toHaveBeenCalledTimes(1);
+});
+
+it('shows offline evaluation metrics without changing the serving catalog', async () => {
+  const { user, client } = setup();
+  await user.click(screen.getByRole('button', { name: 'Đánh giá mô hình' }));
+  expect(await screen.findByRole('heading', { name: 'Chất lượng gợi ý' })).toBeVisible();
+  expect(screen.getByText('40.0%')).toBeVisible();
+  expect(screen.getByText('Hit@10: 60.0%')).toBeVisible();
+  expect(client.evaluation).toHaveBeenCalledTimes(1);
 });
 
 it('search and category navigation never create behavioral events', async () => {

@@ -4,6 +4,12 @@ import { ApiClient, ApiError } from './api';
 const product = (id: string) => ({ product_id: id, name: id, category_id: 'audio', source: 'sample', attributes: {} });
 
 describe('recommendation metadata', () => {
+  it('loads the latest offline evaluation report', async () => {
+    const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify({ run_id: 'eval1', dataset_version: 'ds1', created_at: '2026-11-01T00:00:00Z', split: {}, k: 10, metrics: [], complements: [], samples: {}, timings: [] })));
+    const result = await new ApiClient(fetcher as typeof fetch).evaluation();
+    expect(result.run_id).toBe('eval1');
+    expect(fetcher).toHaveBeenCalledWith('/api/v1/evaluations/latest', expect.anything());
+  });
   it('loads popularity from its own endpoint', async () => {
     const fetcher = vi.fn(async (url: string) => url.includes('/products/')
       ? new Response(JSON.stringify(product('a')))

@@ -1,4 +1,4 @@
-import type { EventPayload, OrderRequest, OrderResponse, Product, RecommendationResponse, ResolvedRecommendations } from './types';
+import type { EventPayload, EvaluationReport, OrderRequest, OrderResponse, Product, RecommendationResponse, ResolvedRecommendations } from './types';
 
 export class ApiError extends Error {
   constructor(message: string, public status = 0, public snapshotChanged = false) { super(message); }
@@ -86,6 +86,9 @@ export class ApiClient {
   }
   complements(ids: string[], limit = 10) {
     return this.resolveRecommendations(() => this.complementsRows(ids, limit));
+  }
+  evaluation() {
+    return this.request<EvaluationReport>('/evaluations/latest');
   }
   event = (payload: EventPayload) => this.request<{ event_id: string }>('/events', { method: 'POST', body: JSON.stringify(payload) });
   order = (payload: OrderRequest) => this.request<OrderResponse>('/orders', { method: 'POST', body: JSON.stringify(payload) });

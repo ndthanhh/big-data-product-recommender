@@ -38,6 +38,18 @@ button { color: inherit; }
 .quick-nav button { border: 0; border-bottom: 2px solid transparent; background: transparent; padding: 0 2px; font-size: 11px; display: flex; gap: 7px; align-items: center; color: #738094; }
 .quick-nav button.current { border-color: var(--orange); color: var(--orange); font-weight: 650; }
 .quick-nav button:disabled { opacity: .45; }
+.evaluation-panel { padding: 30px 0 55px; }
+.evaluation-meta { display: flex; gap: 22px; flex-wrap: wrap; color: var(--muted); font-size: 11px; margin: 15px 0; }
+.evaluation-meta strong { color: #27364a; font-weight: 650; }
+.evaluation-table-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--border); border-radius: 10px; }
+.evaluation-table { width: 100%; min-width: 650px; border-collapse: collapse; font-size: 11px; }
+.evaluation-table th, .evaluation-table td { padding: 13px 15px; text-align: right; border-bottom: 1px solid var(--border); }
+.evaluation-table th:first-child, .evaluation-table td:first-child { text-align: left; }
+.evaluation-table thead th { color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: .08em; background: #fafbfc; }
+.evaluation-table tbody th { color: #27364a; font-weight: 650; }
+.evaluation-table tbody tr:last-child th, .evaluation-table tbody tr:last-child td { border-bottom: 0; }
+.evaluation-fp { display: flex; gap: 22px; flex-wrap: wrap; padding: 16px 18px; margin-top: 14px; background: #fff8f5; border: 1px solid #ffd8ca; border-radius: 10px; color: #7b6a64; font-size: 11px; }
+.evaluation-fp strong { color: var(--orange); }
 .nav-tag { margin-left: auto; display: flex; align-items: center; gap: 5px; font-size: 10px; color: #b16e50; }
 main.container { padding-top: 25px; min-height: 60vh; }
 .hero { min-height: 330px; border: 1px solid #ffdec9; border-radius: 14px; background: linear-gradient(115deg, #fff0e5 0%, #fff4e9 48%, #ffe5cf 100%); overflow: hidden; display: grid; grid-template-columns: 1.1fr 1fr; position: relative; }

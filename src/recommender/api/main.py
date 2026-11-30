@@ -3,7 +3,14 @@
 from fastapi import FastAPI
 
 from recommender.api.errors import register_handlers
-from recommender.api.routes import events, orders, products, recommendations, users
+from recommender.api.routes import (
+    evaluations,
+    events,
+    orders,
+    products,
+    recommendations,
+    users,
+)
 from recommender.config import get_settings
 from recommender.schemas import HealthResponse
 
@@ -17,6 +24,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
     application.include_router(orders.router)
     application.include_router(recommendations.router)
     application.include_router(users.router)
+    application.include_router(evaluations.router)
 
     @application.get("/health", response_model=HealthResponse)
     def health():

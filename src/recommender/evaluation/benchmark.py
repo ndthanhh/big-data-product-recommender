@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from recommender.config import get_settings
 from recommender.evaluation.metrics import evaluate_lists, mean_or_none
+from recommender.evaluation.report import build_summary
 from recommender.evaluation.split import SplitConfig, split_events
 from recommender.pipeline.gold import (
     build_baskets,
@@ -661,6 +662,7 @@ def write_evaluation(
     store.write_json("gold", *base, "config.json", value=config)
     store.write_json("gold", *base, "split_summary.json", value=result.split_summary)
     store.write_json("gold", *base, "selection.json", value=result.selection())
+    store.write_json("gold", *base, "summary.json", value=build_summary(run_id, result))
     store.write_bytes(
         "gold", *base, "quality.csv", data=_csv(result.quality, QUALITY_COLUMNS)
     )
@@ -687,6 +689,7 @@ def write_evaluation(
         "evaluation/config.json",
         "evaluation/split_summary.json",
         "evaluation/selection.json",
+        "evaluation/summary.json",
         "evaluation/quality.csv",
         "evaluation/complements.csv",
         "evaluation/batch_timings.csv",
