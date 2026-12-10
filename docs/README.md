@@ -1,12 +1,12 @@
 # Hướng dẫn vận hành và tích hợp
 
-[Trang chủ repo](../README.md) · [Tech Stack](TECH_STACK.md) · [Quy ước đồng nhất](CONVENTIONS.md) · [Kiến trúc](ARCHITECTURE.md) · [Hợp đồng v1](DATA_CONTRACTS.md) · [Thực nghiệm](EXPERIMENT_PLAN.md) · [Kế hoạch & Phân công](../PLAN.md) · [Checklist](PROJECT_CHECKLIST.md)
+[Trang chủ repo](../README.md) · [Tech Stack](TECH_STACK.md) · [Quy ước đồng nhất](CONVENTIONS.md) · [Kiến trúc](ARCHITECTURE.md) · [Bản đồ dữ liệu](DATA_CATALOG.md) · [Hợp đồng v1](DATA_CONTRACTS.md) · [Thực nghiệm](EXPERIMENT_PLAN.md) · [Demo](DEMO.md) · [React Frontend](REACT_FRONTEND.md)
 
-## 1. Trạng thái tích hợp ngày 27/11/2026
+## 1. Trạng thái tích hợp và thành phần hệ thống
 
-Nhánh tích hợp giữ ingestion/Kafka/MinIO, ETL PySpark, popularity/TF-IDF/ALS/MMR/FP-Growth, publisher Gold, validator/importer, FastAPI, session/export và Streamlit. Publisher chạy bằng `python -m recommender.pipeline.publish_snapshot`; `pipeline.snapshot` giữ validator mà importer dùng. Kết quả kiểm tra tích hợp được ghi ở docs/superpowers/plans/2026-11-27-integrate-ml-pipeline.md. Các số đo 17/11 của Pháp và 25/11 của Thành bên dưới là bằng chứng trước merge, cần phân biệt với lượt tích hợp hiện tại.
+Nhánh tích hợp kết nối đầy đủ ingestion/Kafka/MinIO, ETL PySpark, Popularity/TF-IDF/ALS/MMR/FP-Growth, publisher Gold, validator/importer, FastAPI, session/export, đánh giá Offline & A/B Holdout và giao diện React + Streamlit. Publisher chạy bằng `python -m recommender.pipeline.publish_snapshot`; module `pipeline.snapshot` giữ validator dùng cho importer.
 
-[README gốc](../README.md) là điểm bắt đầu cài môi trường và chỉ mục tài liệu. [PLAN.md](../PLAN.md) định nghĩa T01–T12; [PROJECT_CHECKLIST.md](PROJECT_CHECKLIST.md) theo dõi nguồn catalog, chia sẻ dataset, thực nghiệm và báo cáo P0–P15. T01 không tự đánh dấu hoàn tất kiểm tra triển khai hoặc review nhóm.
+[README gốc](../README.md) là điểm bắt đầu cài môi trường và chỉ mục tài liệu. [DATA_CATALOG.md](DATA_CATALOG.md) mô tả bản đồ dữ liệu, còn [DEMO.md](DEMO.md) hướng dẫn chạy thử đầu cuối.
 
 ## 2. Chuẩn bị máy
 

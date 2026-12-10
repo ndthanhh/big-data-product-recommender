@@ -1,4 +1,4 @@
-import type { EventPayload, EvaluationReport, OrderRequest, OrderResponse, Product, RecommendationResponse, ResolvedRecommendations } from './types';
+import type { AbGroup, EventPayload, EvaluationReport, OnlineConversionReport, OrderRequest, OrderResponse, Placement, Product, RecommendationResponse, ResolvedRecommendations } from './types';
 
 export class ApiError extends Error {
   constructor(message: string, public status = 0, public snapshotChanged = false) { super(message); }
@@ -50,7 +50,19 @@ export class ApiClient {
       try {
         const products = await Promise.all(response.items.map(row => this.product(row.product_id, response.run_id)));
         const methods = Object.fromEntries(response.items.map(row => [row.product_id, row.method]));
-        return { runId: response.run_id, products, methods };
+        const positions = Object.fromEntries(response.items.map(row => [row.product_id, row.rank]));
+        const requestIds = response.rec_request_id
+          ? Object.fromEntries(response.items.map(row => [row.product_id, response.rec_request_id!]))
+          : undefined;
+        return {
+          runId: response.run_id,
+          recRequestId: response.rec_request_id ?? null,
+          abGroup: response.ab_group,
+          products,
+          methods,
+          requestIds,
+          positions,
+        };
       } catch (error) {
         if (!(error instanceof ApiError && error.snapshotChanged) || attempt === 1) throw error;
       }
@@ -58,37 +70,57 @@ export class ApiClient {
     throw new ApiError('Danh mục vừa thay đổi. Hãy tải lại gợi ý.');
   }
 
-  personalizedRows(user: string, session?: string, limit = 10) {
+  personalizedRows(user: string, session?: string, limit = 10, abGroup?: AbGroup | null, placement: Placement = 'home') {
     const params = new URLSearchParams({ user_id: user, limit: String(limit) });
     if (session) params.set('session_id', session);
+    if (placement !== 'home') params.set('placement', placement);
+    if (abGroup) params.set('ab_group', abGroup);
     return this.request<RecommendationResponse>(`/recommendations/personalized?${params}`);
   }
-  personalized(user: string, session?: string, limit = 10) {
-    return this.resolveRecommendations(() => this.personalizedRows(user, session, limit));
+  personalized(user: string, session?: string, limit = 10, abGroup?: AbGroup | null, placement: Placement = 'home') {
+    return this.resolveRecommendations(() => this.personalizedRows(user, session, limit, abGroup, placement));
   }
-  popularRows(limit = 10) {
-    return this.request<RecommendationResponse>(`/recommendations/popular?${new URLSearchParams({ limit: String(limit) })}`);
+  popularRows(limit = 10, user?: string, session?: string, abGroup?: AbGroup | null, placement: Placement = 'home') {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (user) params.set('user_id', user);
+    if (session) params.set('session_id', session);
+    if (placement !== 'home') params.set('placement', placement);
+    if (abGroup) params.set('ab_group', abGroup);
+    return this.request<RecommendationResponse>(`/recommendations/popular?${params}`);
   }
-  popular(limit = 10) {
-    return this.resolveRecommendations(() => this.popularRows(limit));
+  popular(limit = 10, user?: string, session?: string, abGroup?: AbGroup | null, placement: Placement = 'home') {
+    return this.resolveRecommendations(() => this.popularRows(limit, user, session, abGroup, placement));
   }
   randomTrainedUser() {
     return this.request<{ user_id: string; run_id: string }>('/users/random-trained');
   }
-  substitutesRows(id: string, limit = 10) {
-    return this.request<RecommendationResponse>(`/recommendations/substitutes?${new URLSearchParams({ product_id: id, limit: String(limit) })}`);
+  substitutesRows(id: string, limit = 10, user?: string, session?: string, abGroup?: AbGroup | null, placement: Placement = 'pdp') {
+    const params = new URLSearchParams({ product_id: id, limit: String(limit) });
+    if (user) params.set('user_id', user);
+    if (session) params.set('session_id', session);
+    if (placement !== 'pdp') params.set('placement', placement);
+    if (abGroup) params.set('ab_group', abGroup);
+    return this.request<RecommendationResponse>(`/recommendations/substitutes?${params}`);
   }
-  substitutes(id: string, limit = 10) {
-    return this.resolveRecommendations(() => this.substitutesRows(id, limit));
+  substitutes(id: string, limit = 10, user?: string, session?: string, abGroup?: AbGroup | null, placement: Placement = 'pdp') {
+    return this.resolveRecommendations(() => this.substitutesRows(id, limit, user, session, abGroup, placement));
   }
-  complementsRows(ids: string[], limit = 10) {
-    return this.request<RecommendationResponse>('/recommendations/complements', { method: 'POST', body: JSON.stringify({ product_ids: ids, limit }) });
+  complementsRows(ids: string[], limit = 10, user?: string, session?: string, abGroup?: AbGroup | null, placement: Placement = 'cart') {
+    const body: Record<string, unknown> = { product_ids: ids, limit };
+    if (user) body.user_id = user;
+    if (session) body.session_id = session;
+    if (abGroup) body.ab_group = abGroup;
+    if (placement !== 'cart') body.placement = placement;
+    return this.request<RecommendationResponse>('/recommendations/complements', { method: 'POST', body: JSON.stringify(body) });
   }
-  complements(ids: string[], limit = 10) {
-    return this.resolveRecommendations(() => this.complementsRows(ids, limit));
+  complements(ids: string[], limit = 10, user?: string, session?: string, abGroup?: AbGroup | null, placement: Placement = 'cart') {
+    return this.resolveRecommendations(() => this.complementsRows(ids, limit, user, session, abGroup, placement));
   }
   evaluation() {
     return this.request<EvaluationReport>('/evaluations/latest');
+  }
+  conversion() {
+    return this.request<OnlineConversionReport>('/evaluations/conversion');
   }
   event = (payload: EventPayload) => this.request<{ event_id: string }>('/events', { method: 'POST', body: JSON.stringify(payload) });
   order = (payload: OrderRequest) => this.request<OrderResponse>('/orders', { method: 'POST', body: JSON.stringify(payload) });

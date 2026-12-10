@@ -21,11 +21,12 @@ import csv
 import hashlib
 import io
 import json
+import math
 import time
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from recommender.config import get_settings
@@ -59,6 +60,7 @@ from recommender.ranking.fpgrowth import (
     Rule,
     collect_rules,
     fit_fpgrowth,
+    recent_baskets,
     recommend_complements,
 )
 from recommender.ranking.mmr import MMR_LAMBDAS, MmrStats, mmr_rerank
@@ -78,10 +80,31 @@ QUALITY_COLUMNS = (
     "config",
     "cohort",
     "status",
+    "precision_at_10",
     "recall_at_10",
+    "f1_at_10",
     "ndcg_at_10",
+    "mrr_at_10",
+    "map_at_10",
+    "hit_rate_at_10",
+    "hit_users",
+    "hit_items",
+    "hit_distinct_items",
+    "purchase_users",
+    "purchase_hit_users",
+    "purchase_hit_rate_at_10",
+    "purchase_items",
+    "purchase_hit_items",
+    "purchase_item_hit_rate_at_10",
+    "purchase_hit_distinct_items",
+    "purchase_total_gmv_usd",
+    "purchase_hit_gmv_usd",
+    "purchase_gmv_hit_rate_at_10",
     "ild",
     "coverage",
+    "novelty",
+    "popularity_bias",
+    "serendipity",
     "users",
     "labels",
     "ild_users",
@@ -182,14 +205,36 @@ def prepare_window(
     )
 
 
-def relevance_labels(
-    eval_events: DataFrame, window: WindowData
+def _extract_prices(catalog_meta: Mapping[str, Mapping[str, Any]]) -> dict[str, float]:
+    """Trích đơn giá hợp lệ (USD) từ thuộc tính sản phẩm trong catalog."""
+    prices: dict[str, float] = {}
+    for pid, meta in catalog_meta.items():
+        attrs = meta.get("attributes")
+        raw = None
+        if isinstance(attrs, Mapping):
+            raw = attrs.get("price")
+        elif isinstance(attrs, Sequence) and not isinstance(attrs, str | bytes):
+            for entry in attrs:
+                if isinstance(entry, Sequence) and len(entry) == 2 and entry[0] == "price":
+                    raw = entry[1]
+                    break
+        try:
+            price = float(raw) if raw is not None else 0.0
+        except (TypeError, ValueError):
+            price = 0.0
+        prices[pid] = price if math.isfinite(price) and price > 0 else 0.0
+    return prices
+
+
+def _collect_window_labels(
+    eval_events: DataFrame,
+    window: WindowData,
+    event_types: tuple[str, ...],
 ) -> tuple[dict[str, set[str]], dict[str, int]]:
-    """``R_u``: add_to_cart/purchase (hoặc click cũ) trong ``C_t`` ngoài ``H_u``."""
     from pyspark.sql import functions as F
 
     rows = (
-        eval_events.where(F.col("event_type").isin("click", "add_to_cart", "purchase"))
+        eval_events.where(F.col("event_type").isin(*event_types))
         .select("user_id", "product_id")
         .distinct()
         .collect()
@@ -207,6 +252,20 @@ def relevance_labels(
     users_any = {r["user_id"] for r in rows}
     dropped["users_without_labels"] = len(users_any - set(labels))
     return dict(labels), dropped
+
+
+def relevance_labels(
+    eval_events: DataFrame, window: WindowData
+) -> tuple[dict[str, set[str]], dict[str, int]]:
+    """``R_u``: add_to_cart/purchase (hoặc click cũ) trong ``C_t`` ngoài ``H_u``."""
+    return _collect_window_labels(eval_events, window, ("click", "add_to_cart", "purchase"))
+
+
+def purchase_relevance_labels(
+    eval_events: DataFrame, window: WindowData
+) -> tuple[dict[str, set[str]], dict[str, int]]:
+    """``P_u``: chỉ tính các sản phẩm thực sự phát sinh hành vi ``purchase`` ngoài ``H_u``."""
+    return _collect_window_labels(eval_events, window, ("purchase",))
 
 
 def _final_lists(
@@ -282,18 +341,48 @@ def score_lists(
     fallback: Mapping[str, bool],
     labels: Mapping[str, set[str]],
     window: WindowData,
+    *,
+    purchase_labels: Mapping[str, set[str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Các dòng kết quả chất lượng cho ba nhóm người dùng."""
     vectors = {pid: window.features.vector(pid) for pid in window.features.product_ids}
+    prices = _extract_prices(window.catalog_meta)
+    total_pop = sum(score for _, score in window.popular if score > 0)
+    item_probs = (
+        {pid: score / total_pop for pid, score in window.popular if score > 0}
+        if total_pop > 0
+        else {}
+    )
+    popular_top_k = {pid for pid, _ in window.popular[:DEFAULT_K]}
     rows = []
     for cohort in COHORTS:
         if cohort == "all":
             subset = labels
+            purchase_subset = purchase_labels
         elif cohort == "with_history":
             subset = {u: r for u, r in labels.items() if u in window.seen}
+            purchase_subset = (
+                {u: r for u, r in purchase_labels.items() if u in window.seen}
+                if purchase_labels is not None
+                else None
+            )
         else:
             subset = {u: r for u, r in labels.items() if u not in window.seen}
-        metrics = evaluate_lists(lists, subset, vectors, len(window.catalog_meta))
+            purchase_subset = (
+                {u: r for u, r in purchase_labels.items() if u not in window.seen}
+                if purchase_labels is not None
+                else None
+            )
+        metrics = evaluate_lists(
+            lists,
+            subset,
+            vectors,
+            len(window.catalog_meta),
+            item_probs=item_probs,
+            popular_top_k=popular_top_k,
+            purchase_relevance=purchase_subset,
+            prices=prices,
+        )
         users = [u for u, r in subset.items() if r]
         rows.append(
             {
@@ -445,12 +534,22 @@ def run_benchmark(
         "validation",
     )
     labels_val, dropped_val = relevance_labels(val_events, w_val)
+    purchase_labels_val, _ = purchase_relevance_labels(val_events, w_val)
     users_val = sorted(labels_val)
-    log(f"validation: {len(users_val)} users with labels")
+    log(f"validation: {len(users_val)} users with labels ({len(purchase_labels_val)} buyers)")
 
     for method in ("popularity", "tfidf"):
         lists, fb = method_lists(method, users_val, w_val)
-        quality += score_lists("validation", method, "{}", lists, fb, labels_val, w_val)
+        quality += score_lists(
+            "validation",
+            method,
+            "{}",
+            lists,
+            fb,
+            labels_val,
+            w_val,
+            purchase_labels=purchase_labels_val,
+        )
 
     best_row: dict[str, Any] | None = None
     cands_val: dict[str, list[Scored]] = {}
@@ -465,7 +564,16 @@ def run_benchmark(
         cands = als_candidates(artifacts, w_val.seen_df, w_val.catalog)
         seconds = time.perf_counter() - start
         lists, fb = method_lists("als", users_val, w_val, als_cands=cands)
-        rows = score_lists("validation", "als", config, lists, fb, labels_val, w_val)
+        rows = score_lists(
+            "validation",
+            "als",
+            config,
+            lists,
+            fb,
+            labels_val,
+            w_val,
+            purchase_labels=purchase_labels_val,
+        )
         quality += rows
         row = {**rows[0], "train_seconds": seconds, "params": params}
         # Chỉ giữ ứng viên tốt nhất hiện tại trong bộ nhớ; dùng thứ tự lưới khi bằng nhau.
@@ -483,7 +591,14 @@ def run_benchmark(
         )
         config = json.dumps({**best_als.as_dict(), "lambda": lam}, sort_keys=True)
         rows = score_lists(
-            "validation", "als_mmr", config, lists, fb, labels_val, w_val
+            "validation",
+            "als_mmr",
+            config,
+            lists,
+            fb,
+            labels_val,
+            w_val,
+            purchase_labels=purchase_labels_val,
         )
         quality += rows
         mmr_rows.append({**rows[0], "lambda": lam})
@@ -499,11 +614,12 @@ def run_benchmark(
         w_val,
         seed,
     )
+    val_fit_baskets = recent_baskets(w_val.baskets_df)
     fp_rows = []
     for params in fp_grid:
         result = timer.run(
             "fit_fpgrowth_validation",
-            lambda p=params: fit_fpgrowth(w_val.baskets_df, p, "eval"),
+            lambda p=params: fit_fpgrowth(val_fit_baskets, p, "eval"),
             config=json.dumps(params.as_dict(), sort_keys=True),
         )
         rules = collect_rules(result.rules)
@@ -545,18 +661,37 @@ def run_benchmark(
         "test",
     )
     labels_test, dropped_test = relevance_labels(test_events, w_test)
+    purchase_labels_test, _ = purchase_relevance_labels(test_events, w_test)
     users_test = sorted(labels_test)
-    log(f"test: {len(users_test)} users with labels")
+    log(f"test: {len(users_test)} users with labels ({len(purchase_labels_test)} buyers)")
     for method in ("popularity", "tfidf"):
         lists, fb = method_lists(method, users_test, w_test)
-        quality += score_lists("test", method, "{}", lists, fb, labels_test, w_test)
+        quality += score_lists(
+            "test",
+            method,
+            "{}",
+            lists,
+            fb,
+            labels_test,
+            w_test,
+            purchase_labels=purchase_labels_test,
+        )
     artifacts = timer.run(
         "fit_als_test", lambda: fit_als(w_test.interactions_df, best_als)
     )
     cands_test = als_candidates(artifacts, w_test.seen_df, w_test.catalog)
     config_als = json.dumps(best_als.as_dict(), sort_keys=True)
     lists, fb = method_lists("als", users_test, w_test, als_cands=cands_test)
-    quality += score_lists("test", "als", config_als, lists, fb, labels_test, w_test)
+    quality += score_lists(
+        "test",
+        "als",
+        config_als,
+        lists,
+        fb,
+        labels_test,
+        w_test,
+        purchase_labels=purchase_labels_test,
+    )
     lists, fb = method_lists(
         "als_mmr", users_test, w_test, als_cands=cands_test, lam=best_lambda
     )
@@ -564,10 +699,18 @@ def run_benchmark(
         {**best_als.as_dict(), "lambda": best_lambda}, sort_keys=True
     )
     quality += score_lists(
-        "test", "als_mmr", config_mmr, lists, fb, labels_test, w_test
+        "test",
+        "als_mmr",
+        config_mmr,
+        lists,
+        fb,
+        labels_test,
+        w_test,
+        purchase_labels=purchase_labels_test,
     )
+    test_fit_baskets = recent_baskets(w_test.baskets_df)
     fp_test = timer.run(
-        "fit_fpgrowth_test", lambda: fit_fpgrowth(w_test.baskets_df, best_fp, "eval")
+        "fit_fpgrowth_test", lambda: fit_fpgrowth(test_fit_baskets, best_fp, "eval")
     )
     test_carts = holdout_carts(
         build_baskets(test_events, w_test.catalog, "eval", None, split_config.end),
@@ -593,11 +736,15 @@ def run_benchmark(
         "validation": {
             "users": len(users_val),
             "labels": sum(len(v) for v in labels_val.values()),
+            "purchase_users": len(purchase_labels_val),
+            "purchase_items": sum(len(v) for v in purchase_labels_val.values()),
             "dropped": dropped_val,
         },
         "test": {
             "users": len(users_test),
             "labels": sum(len(v) for v in labels_test.values()),
+            "purchase_users": len(purchase_labels_test),
+            "purchase_items": sum(len(v) for v in purchase_labels_test.values()),
             "dropped": dropped_test,
         },
     }
@@ -698,16 +845,28 @@ def write_evaluation(
 
 def format_test_table(result: BenchmarkResult) -> str:
     """Định dạng kết quả tập test dễ đọc để hiển thị trên console."""
-    lines = ["model        Recall@10  NDCG@10   ILD      Coverage  fallback"]
+    lines = [
+        "model        Recall@10  NDCG@10   HitUsers (Hit@10)   HitItems         ILD      Coverage  fallback"
+    ]
     for row in result.quality:
         if row["split"] == "test" and row["cohort"] == "all":
 
             def fmt(v: Any) -> str:
                 return "   n/a  " if v is None else f"{v:8.4f}"
 
+            hit_u = (
+                f"{row['hit_users']}/{row['users']} ({row['hit_rate_at_10'] * 100:.1f}%)"
+                if row.get("hit_rate_at_10") is not None
+                else "n/a"
+            )
+            hit_i = (
+                f"{row['hit_items']}/{row['labels']}"
+                if row.get("hit_items") is not None
+                else "n/a"
+            )
             lines.append(
                 f"{row['model']:<12} {fmt(row['recall_at_10'])}  {fmt(row['ndcg_at_10'])}  "
-                f"{fmt(row['ild'])} {fmt(row['coverage'])}  {fmt(row['fallback_rate'])}"
+                f"{hit_u:<19} {hit_i:<16} {fmt(row['ild'])} {fmt(row['coverage'])}  {fmt(row['fallback_rate'])}"
             )
     for row in result.complements:
         if row["split"] == "test":
@@ -715,6 +874,11 @@ def format_test_table(result: BenchmarkResult) -> str:
                 f"fpgrowth     hit@10={row['hit_at_10']} carts={row['carts']} rules={row['rules']}"
             )
     return "\n".join(lines)
+
+
+def _parse_utc(raw: str) -> datetime:
+    dt = datetime.fromisoformat(raw)
+    return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -726,6 +890,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dataset-version")
     parser.add_argument("--master", default="local[2]")
     parser.add_argument("--driver-memory", default="2g")
+    parser.add_argument("--start")
+    parser.add_argument("--split-val")
+    parser.add_argument("--split-test")
+    parser.add_argument("--end")
+    parser.add_argument("--fp-min-support", type=float)
     parser.add_argument(
         "--quick", action="store_true", help="1 ALS config, 2 lambdas, 1 FP config"
     )
@@ -738,12 +907,40 @@ def main(argv: list[str] | None = None) -> int:
     try:
         products, events, manifest = load_silver(spark, store, args.dataset_version)
         kwargs: dict[str, Any] = {}
+        if args.start or args.split_val or args.split_test or args.end:
+            defaults = SplitConfig()
+            kwargs["split_config"] = SplitConfig(
+                start=_parse_utc(args.start) if args.start else defaults.start,
+                split_val_time=(
+                    _parse_utc(args.split_val)
+                    if args.split_val
+                    else defaults.split_val_time
+                ),
+                split_test_time=(
+                    _parse_utc(args.split_test)
+                    if args.split_test
+                    else defaults.split_test_time
+                ),
+                end=_parse_utc(args.end) if args.end else defaults.end,
+            )
         if args.quick:
-            kwargs = {
-                "als_grid": ALS_GRID[-1:],
-                "lambdas": (0.7, 1.0),
-                "fp_grid": FPGROWTH_GRID[:1],
-            }
+            fp_choice = (
+                (FpGrowthParams(args.fp_min_support, 0.2),)
+                if args.fp_min_support is not None
+                else FPGROWTH_GRID[:1]
+            )
+            kwargs.update(
+                {
+                    "als_grid": ALS_GRID[-1:],
+                    "lambdas": (0.7, 1.0),
+                    "fp_grid": fp_choice,
+                }
+            )
+        elif args.fp_min_support is not None:
+            kwargs["fp_grid"] = (
+                FpGrowthParams(args.fp_min_support, 0.2),
+                FpGrowthParams(args.fp_min_support, 0.5),
+            )
         result = run_benchmark(
             spark,
             products,

@@ -123,4 +123,26 @@ describe('event queue', () => {
     expect(restored.getSnapshot().interactedProductIds).toEqual([]);
     expect(restored.getSnapshot().catalogVisit).toBe(0);
   });
+
+  it('tracks recommendation attribution through detail view into checkout payload', async () => {
+    const store = new ShopStore(sessionStorage);
+    const second = { ...product, product_id: 'sample:b', name: 'Lens' };
+    store.open(product, { product_id: product.product_id, recommendation_source: 'personalized', recommendation_method: 'als_mmr' });
+    store.add(product);
+    store.add(second, { product_id: second.product_id, recommendation_source: 'complement', recommendation_method: 'fpgrowth' });
+    const sendEvent = vi.fn(async e => ({ event_id: e.event_id }));
+    const sendOrder = vi.fn(async order => ({ order_id: order.order_id, status: 'completed' as const, product_ids: order.product_ids, created_at: new Date().toISOString() }));
+    await store.checkout(sendEvent, sendOrder);
+    expect(sendEvent.mock.calls.map(([e]) => [e.event_type, e.recommendation_source, e.recommendation_method])).toEqual([
+      ['view', 'personalized', 'als_mmr'],
+      ['add_to_cart', 'personalized', 'als_mmr'],
+      ['add_to_cart', 'complement', 'fpgrowth'],
+    ]);
+    expect(sendOrder).toHaveBeenCalledTimes(1);
+    expect(sendOrder.mock.calls[0][0].item_attributions).toEqual([
+      { product_id: 'sample:a', recommendation_source: 'personalized', recommendation_method: 'als_mmr' },
+      { product_id: 'sample:b', recommendation_source: 'complement', recommendation_method: 'fpgrowth' },
+    ]);
+    expect(store.getSnapshot().cartAttributions).toEqual({});
+  });
 });

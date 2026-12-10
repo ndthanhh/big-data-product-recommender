@@ -8,9 +8,13 @@ import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import psycopg
+
 from recommender.config import PROJECT_ROOT, get_settings
 from recommender.ingestion.bronze import write_json
+from recommender.pipeline.export_events import export_demo_events
 from recommender.pipeline.importer import import_snapshot
+from recommender.pipeline.quality_gate import check_candidate
 
 LOGGER = logging.getLogger(__name__)
 RUN_RE = re.compile(r"Gold run (run_[A-Za-z0-9._-]+) published")
@@ -22,6 +26,14 @@ def train_once(*, image: str = IMAGE, training_start: datetime | None = None) ->
     settings = get_settings()
     lake = settings.data_lake_dir
     log_path = PROJECT_ROOT / "retrain.log"
+    with psycopg.connect(settings.database_url) as conn:
+        previous_counts = conn.execute(
+            "SELECT row_counts FROM batch_runs WHERE run_id=(SELECT active_run_id FROM serving_state WHERE singleton_id=1)"
+        ).fetchone()
+    previous_counts = previous_counts[0] if previous_counts else {}
+    # Export committed storefront events before ETL selects Bronze manifests.
+    # The exporter replays a consistent snapshot; Silver deduplicates event_id.
+    export_demo_events(settings.database_url, lake / "bronze" / "demo-events")
     base = [
         "docker",
         "run",
@@ -72,6 +84,7 @@ def train_once(*, image: str = IMAGE, training_start: datetime | None = None) ->
     snapshot = lake / "gold" / run_id
     if not (snapshot / "manifest.json").is_file():
         raise FileNotFoundError(snapshot / "manifest.json")
+    check_candidate(json.loads((snapshot / "manifest.json").read_text("utf-8"))["counts"], previous_counts)
     imported = import_snapshot(snapshot, settings.database_url)
     if imported != run_id:
         raise RuntimeError("Imported run differs from published run")

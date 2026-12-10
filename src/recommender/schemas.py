@@ -28,6 +28,7 @@ from pydantic import (
     StringConstraints,
     TypeAdapter,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic_core import PydanticCustomError
@@ -114,6 +115,11 @@ EventSource = Literal["synthetic", "demo"]
 RecommendationKind = Literal["personalized", "substitute", "popular"]
 BatchMethod = Literal["popularity", "tfidf", "als", "als_mmr"]
 ApiMethod = Literal["popularity", "tfidf", "als", "als_mmr", "session", "fpgrowth"]
+AttributionSource = Literal[
+    "organic", "personalized", "substitute", "complement", "popular"
+]
+AbGroup = Literal["treatment", "control"]
+Placement = Literal["home", "pdp", "cart"]
 FiniteNumber = Annotated[float, Field(allow_inf_nan=False)]
 PositiveNumber = Annotated[FiniteNumber, Field(gt=0)]
 Probability = Annotated[FiniteNumber, Field(gt=0, le=1)]
@@ -383,6 +389,10 @@ class ComplementsRequest(ContractModel):
 
     product_ids: Annotated[list[ProductId], Field(max_length=100)]
     limit: RecommendationLimit = 10
+    user_id: BusinessId | None = None
+    session_id: BusinessId | None = None
+    ab_group: AbGroup | None = None
+    placement: Placement = "cart"
 
     @field_validator("product_ids")
     @classmethod
@@ -392,9 +402,25 @@ class ComplementsRequest(ContractModel):
 
 
 class EventCreate(Event):
-    """Điểm tiếp nhận sự kiện chỉ chấp nhận sự kiện demo."""
+    """Điểm tiếp nhận sự kiện chỉ chấp nhận sự kiện demo, có thể kèm nguồn gợi ý."""
 
     source: Literal["demo"]
+    recommendation_source: AttributionSource = "organic"
+    recommendation_method: ApiMethod | None = None
+    rec_request_id: EventId | None = None
+    rec_position: Rank | None = None
+    ab_group: AbGroup | None = None
+
+    @model_validator(mode="after")
+    def validate_event_attribution(self) -> Self:
+        if (
+            self.recommendation_source == "organic"
+            and self.recommendation_method is not None
+        ):
+            raise ValueError(
+                "recommendation_method must be null when recommendation_source is organic"
+            )
+        return self
 
 
 class HealthResponse(ContractModel):
@@ -415,6 +441,27 @@ class EventResponse(ContractModel):
     event_id: EventId
 
 
+class OrderItemAttribution(ContractModel):
+    """Nguồn gợi ý của từng sản phẩm trong đơn hàng demo."""
+
+    product_id: ProductId
+    recommendation_source: AttributionSource = "organic"
+    recommendation_method: ApiMethod | None = None
+    rec_request_id: EventId | None = None
+    rec_position: Rank | None = None
+
+    @model_validator(mode="after")
+    def validate_attribution(self) -> Self:
+        if (
+            self.recommendation_source == "organic"
+            and self.recommendation_method is not None
+        ):
+            raise ValueError(
+                "recommendation_method must be null when recommendation_source is organic"
+            )
+        return self
+
+
 class OrderCreate(ContractModel):
     """Checkout demo hoàn tất ngay; order_id do client giữ để retry an toàn."""
 
@@ -423,6 +470,10 @@ class OrderCreate(ContractModel):
     session_id: BusinessId
     cart_id: BusinessId
     product_ids: Annotated[list[ProductId], Field(min_length=1, max_length=100)]
+    ab_group: AbGroup | None = None
+    item_attributions: Annotated[
+        list[OrderItemAttribution], Field(default_factory=list, max_length=100)
+    ]
 
     @field_validator("product_ids")
     @classmethod
@@ -430,6 +481,46 @@ class OrderCreate(ContractModel):
         if len(value) != len(set(value)):
             raise ValueError("product_ids must be unique")
         return sorted(value)
+
+    @model_validator(mode="after")
+    def validate_attributions(self) -> Self:
+        seen: set[str] = set()
+        products = set(self.product_ids)
+        for item in self.item_attributions:
+            if item.product_id in seen:
+                raise ValueError("item_attributions product_ids must be unique")
+            if item.product_id not in products:
+                raise ValueError(
+                    "item_attributions product_id must belong to product_ids"
+                )
+            seen.add(item.product_id)
+        return self
+
+    def attribution_map(self) -> dict[str, tuple[AttributionSource, ApiMethod | None]]:
+        mapped: dict[str, tuple[AttributionSource, ApiMethod | None]] = {
+            pid: ("organic", None) for pid in self.product_ids
+        }
+        for item in self.item_attributions:
+            mapped[item.product_id] = (
+                item.recommendation_source,
+                item.recommendation_method,
+            )
+        return mapped
+
+    def trace_attribution_map(
+        self,
+    ) -> dict[str, tuple[AttributionSource, ApiMethod | None, str | None, int | None]]:
+        mapped: dict[
+            str, tuple[AttributionSource, ApiMethod | None, str | None, int | None]
+        ] = {pid: ("organic", None, None, None) for pid in self.product_ids}
+        for item in self.item_attributions:
+            mapped[item.product_id] = (
+                item.recommendation_source,
+                item.recommendation_method,
+                item.rec_request_id,
+                item.rec_position,
+            )
+        return mapped
 
 
 class OrderResponse(ContractModel):
@@ -439,11 +530,112 @@ class OrderResponse(ContractModel):
     created_at: UtcTimestamp
 
 
+class ConversionBreakdownRow(ContractModel):
+    key: str
+    views: Annotated[int, Field(ge=0)] = 0
+    add_to_carts: Annotated[int, Field(ge=0)] = 0
+    items_sold: Annotated[int, Field(ge=0)] = 0
+    buyers: Annotated[int, Field(ge=0)] = 0
+    orders: Annotated[int, Field(ge=0)] = 0
+    gmv_usd: FiniteNumber = 0.0
+
+
+class PositionPerformanceRow(ContractModel):
+    position_bucket: str
+    impressions: Annotated[int, Field(ge=0)] = 0
+    clicks: Annotated[int, Field(ge=0)] = 0
+    ctr: FiniteNumber | None = None
+    items_sold: Annotated[int, Field(ge=0)] = 0
+    gmv_usd: FiniteNumber = 0.0
+
+
+class AbGroupMetrics(ContractModel):
+    ab_group: AbGroup
+    users: Annotated[int, Field(ge=0)] = 0
+    buyers: Annotated[int, Field(ge=0)] = 0
+    conversion_rate: FiniteNumber | None = None
+    orders: Annotated[int, Field(ge=0)] = 0
+    items_sold: Annotated[int, Field(ge=0)] = 0
+    items_per_order: FiniteNumber | None = None
+    gmv_usd: FiniteNumber = 0.0
+    revenue_per_user: FiniteNumber | None = None
+    aov_usd: FiniteNumber | None = None
+    impressions: Annotated[int, Field(ge=0)] = 0
+    rec_clicks: Annotated[int, Field(ge=0)] = 0
+    ctr: FiniteNumber | None = None
+
+
+class AbTestSummary(ContractModel):
+    treatment: AbGroupMetrics
+    control: AbGroupMetrics
+    conversion_lift_pct: FiniteNumber | None = None
+    revenue_per_user_lift_pct: FiniteNumber | None = None
+    aov_lift_pct: FiniteNumber | None = None
+    items_per_order_lift_pct: FiniteNumber | None = None
+    ctr_lift_pct: FiniteNumber | None = None
+    z_score: FiniteNumber | None = None
+    p_value: FiniteNumber | None = None
+    statistically_significant: bool = False
+
+
+class OnlineConversionResponse(ContractModel):
+    """Thống kê phễu tương tác (xem, thêm giỏ, đơn hàng, sản phẩm, doanh thu) từ gợi ý."""
+
+    attribution_window_hours: Annotated[int, Field(ge=1)] = 24
+    total_impressions: Annotated[int, Field(ge=0)] = 0
+    ctr: FiniteNumber | None = None
+    total_views: Annotated[int, Field(ge=0)] = 0
+    attributed_views: Annotated[int, Field(ge=0)] = 0
+    view_attribution_rate: FiniteNumber | None = None
+    total_add_to_carts: Annotated[int, Field(ge=0)] = 0
+    attributed_add_to_carts: Annotated[int, Field(ge=0)] = 0
+    add_to_cart_attribution_rate: FiniteNumber | None = None
+    total_orders: Annotated[int, Field(ge=0)]
+    attributed_orders: Annotated[int, Field(ge=0)] = 0
+    order_attribution_rate: FiniteNumber | None = None
+    total_buyers: Annotated[int, Field(ge=0)]
+    attributed_buyers: Annotated[int, Field(ge=0)] = 0
+    buyer_conversion_rate: FiniteNumber | None = None
+    total_items_sold: Annotated[int, Field(ge=0)]
+    attributed_items_sold: Annotated[int, Field(ge=0)] = 0
+    item_attribution_rate: FiniteNumber | None = None
+    distinct_attributed_products: Annotated[int, Field(ge=0)]
+    total_gmv_usd: FiniteNumber = 0.0
+    attributed_gmv_usd: FiniteNumber = 0.0
+    gmv_attribution_rate: FiniteNumber | None = None
+    avg_order_value_usd: FiniteNumber | None = None
+    direct_orders: Annotated[int, Field(ge=0)] = 0
+    direct_buyers: Annotated[int, Field(ge=0)] = 0
+    direct_items_sold: Annotated[int, Field(ge=0)] = 0
+    direct_gmv_usd: FiniteNumber = 0.0
+    view_through_orders: Annotated[int, Field(ge=0)] = 0
+    view_through_buyers: Annotated[int, Field(ge=0)] = 0
+    view_through_items_sold: Annotated[int, Field(ge=0)] = 0
+    view_through_gmv_usd: FiniteNumber = 0.0
+    pure_organic_items_sold: Annotated[int, Field(ge=0)] = 0
+    pure_organic_gmv_usd: FiniteNumber = 0.0
+    by_method: list[ConversionBreakdownRow] = Field(default_factory=list)
+    by_source: list[ConversionBreakdownRow] = Field(default_factory=list)
+    by_position: list[PositionPerformanceRow] = Field(default_factory=list)
+    ab_test: AbTestSummary | None = None
+
+
 class RecommendationResponse(ContractModel):
     """Gợi ý được đánh lại thứ hạng liên tiếp sau bước lọc riêng của yêu cầu."""
 
     run_id: PathId
+    rec_request_id: EventId | None = None
+    ab_group: AbGroup | None = None
+    placement: Placement | None = None
     items: list[Recommendation]
+
+    @model_serializer(mode="wrap")
+    def _serialize_optional_telemetry(self, handler):
+        data = handler(self)
+        for key in ("rec_request_id", "ab_group", "placement"):
+            if data.get(key) is None:
+                data.pop(key, None)
+        return data
 
     @model_validator(mode="after")
     def validate_items(self) -> Self:

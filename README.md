@@ -4,7 +4,7 @@ Tiểu luận Dữ liệu lớn của **Nhóm 1 — Nguyễn Đức Thành và P
 
 **Giao diện chính từ 29/11/2026:** React + TypeScript trong `frontend/`, mở tại **http://localhost:5173**. Bật FastAPI ở 8000, rồi chạy `npm ci` và `npm run dev` trong `frontend/`. [Hướng dẫn React, build và retry event](docs/REACT_FRONTEND.md). Streamlit ở cổng 8501 là giao diện cũ để đối chiếu.
 
-Teammate có thể chạy bản demo theo từng bước trong [TEAMMATE_RUN.md](docs/TEAMMATE_RUN.md).
+Xem hướng dẫn khởi chạy chi tiết và kịch bản demo trong [DEMO.md](docs/DEMO.md).
 
 ## Phạm vi và trạng thái
 
@@ -16,7 +16,7 @@ Teammate có thể chạy bản demo theo từng bước trong [TEAMMATE_RUN.md]
 
 Mô hình dài hạn được cập nhật theo batch. Trong một phiên, API kết hợp kết quả batch với các tương tác vừa commit để thay đổi thứ tự gợi ý mà không train lại ALS. Từ phiên bản hành vi mới: mở chi tiết `view=1`, thêm giỏ `add_to_cart=3`, đặt hàng hoàn tất `purchase=5`. `click=2` chỉ được đọc để tương thích lịch sử.
 
-**Trạng thái trước tích hợp 25/11/2026.** Phần ứng dụng của Thành đã có migration PostgreSQL, importer Gold nguyên tử, FP-Growth, đủ 7 route FastAPI, gợi ý phiên, exporter và Streamlit. Toàn bộ 450 tests pass với PostgreSQL/Spark thật; browser demo và benchmark 400 request đã chạy bằng fixture 5 sản phẩm. Catalog/Bronze có 1.000 sản phẩm và khoảng 120 nghìn events; ETL/Gold/model/metric thật của Pháp và nghiệm thu trên máy thứ hai còn chờ. [Chạy demo ngay](docs/DEMO.md) · [Báo cáo phần Thành](docs/THANH_REPORT.md) · [ERD](docs/DATABASE.md).
+**Trạng thái tích hợp và phục vụ:** Hệ thống hoàn chỉnh gồm migration PostgreSQL, importer Gold nguyên tử, Popularity, TF-IDF, Implicit ALS + MMR, FP-Growth, gợi ý theo phiên, exporter, đánh giá Offline/A/B Holdout và giao diện React + FastAPI. [Chạy demo ngay](docs/DEMO.md) · [Bản đồ dữ liệu](docs/DATA_CATALOG.md) · [ERD](docs/DATABASE.md).
 
 **Tích hợp PR #1 ngày 27/11/2026:** nhánh `codex/integrate-ml-pipeline` nối ETL/model/publisher của Pháp với validator/importer/API/UI của Thành. Hướng dẫn và phạm vi kiểm tra ở [INTEGRATION.md](docs/INTEGRATION.md). Publisher chạy bằng `python -m recommender.pipeline.publish_snapshot`; module snapshot giữ validator.
 
@@ -97,16 +97,17 @@ psql -h 127.0.0.1 -U recommender -d recommender -c "SELECT current_database(), c
 ```text
 big-data/
 ├── README.md                 # Điểm bắt đầu và chỉ mục tài liệu
-├── PLAN.md                   # Phạm vi, phụ thuộc và DoD T01–T12
 ├── pyproject.toml            # Python 3.11 và dependency theo nhóm
 ├── .env.example              # Mẫu cấu hình local
 ├── docs/
 │   ├── README.md             # Hướng dẫn vận hành theo trạng thái triển khai
 │   ├── ARCHITECTURE.md       # Thành phần, batch, snapshot, session
 │   ├── CONVENTIONS.md        # Chuẩn hóa duy nhất: tên biến, schema, API, quy ước chung
+│   ├── DATA_CATALOG.md       # Bản đồ dữ liệu đầu vào, Lakehouse và API
 │   ├── DATA_CONTRACTS.md     # Schema dữ liệu, PostgreSQL và API v1
+│   ├── DEMO.md               # Hướng dẫn chạy demo đầu cuối
 │   ├── EXPERIMENT_PLAN.md    # Chia tập, metric, chất lượng, hiệu năng
-│   ├── PROJECT_CHECKLIST.md  # Theo dõi P0–P15 và nghiệm thu
+│   ├── REACT_FRONTEND.md     # Hướng dẫn giao diện React + TypeScript
 │   └── TECH_STACK.md         # Đặc tả Tech Stack, lý do chọn và so sánh công cụ
 ├── data/
 │   ├── bronze/              # JSONL gốc; không commit dữ liệu sinh ra
@@ -130,16 +131,16 @@ Các chú thích module mô tả trách nhiệm dự kiến, không hàm ý đã
 
 | Tài liệu | Đọc khi cần |
 | --- | --- |
-| [Kế hoạch T01–T12](PLAN.md) | Xem phạm vi task và lệnh nghiệm thu. |
 | [Hướng dẫn vận hành](docs/README.md) | Chuẩn bị môi trường, tích hợp và tái lập demo. |
+| [Hướng dẫn chạy demo](docs/DEMO.md) | Chạy nhanh Docker, pipeline, API và giao diện React. |
+| [Giao diện React](docs/REACT_FRONTEND.md) | Cấu trúc frontend, build và hàng đợi retry event. |
+| [Bản đồ dữ liệu](docs/DATA_CATALOG.md) | Toàn cảnh dữ liệu đầu vào, Bronze–Silver–Gold và PostgreSQL. |
 | [Kiến trúc](docs/ARCHITECTURE.md) | Hiểu Bronze → Silver → Gold, snapshot nguyên tử và session feedback. |
 | [Hợp đồng dữ liệu và API v1](docs/DATA_CONTRACTS.md) | Viết schema, migration, importer, API và fixture. |
 | [Kế hoạch thực nghiệm](docs/EXPERIMENT_PLAN.md) | Chia tập chống rò rỉ, tính metric và đo hiệu năng. |
-| [Quy ước đồng nhất](docs/CONVENTIONS.md) | Single Source of Truth: từ điển tên biến, weights 1-2-4, SQL, API, Git. |
-| [Kế hoạch & Phân công](PLAN.md) | Kế hoạch triển khai, ma trận phân công 2 người và tiêu chí hoàn thành. |
+| [Quy ước đồng nhất](docs/CONVENTIONS.md) | Single Source of Truth: từ điển tên biến, weights, SQL, API, Git. |
 | [Đặc tả Tech Stack](docs/TECH_STACK.md) | Phân tích lý do chọn công nghệ, so sánh đối chiếu với giải pháp cùng loại. |
-| [Checklist dự án](docs/PROJECT_CHECKLIST.md) | Theo dõi tiến độ P0–P15; phân biệt tài liệu với kiểm chứng triển khai. |
 
 ## Quy tắc đóng góp
 
-Dùng UTF-8, LF, type hint cho hàm công khai, fixture nhỏ chạy offline. ID là chuỗi xuyên suốt hệ thống, thời gian là UTC, dữ liệu demo và mô phỏng được phân biệt bằng `source`. Chạy kiểm tra phù hợp với phần thay đổi; Ruff và pytest áp dụng cho implementation từ T02. PR đổi schema phải đồng thời sửa [hợp đồng v1](docs/DATA_CONTRACTS.md), test và tài liệu liên quan, rồi được người còn lại review theo [PLAN.md](PLAN.md).
+Dùng UTF-8, LF, type hint cho hàm công khai, fixture nhỏ chạy offline. ID là chuỗi xuyên suốt hệ thống, thời gian là UTC, dữ liệu demo và mô phỏng được phân biệt bằng `source`. Chạy `ruff` và `pytest` cho các phần thay đổi; khi đổi schema cần đồng thời cập nhật [hợp đồng v1](docs/DATA_CONTRACTS.md), test và tài liệu liên quan.

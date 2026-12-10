@@ -6,31 +6,42 @@ const methodPriority: Record<string, number> = { session: 0, fpgrowth: 1, tfidf:
 export function combineRecommendationSources(sources: ResolvedRecommendations[], limit = 10, blockedIds: string[] = []): ResolvedRecommendations {
   const runId = sources.find(source => source.runId)?.runId || '';
   const blocked = new Set(blockedIds);
-  const candidates = sources.filter(source => source.runId === runId).flatMap(source => source.products.map(product => ({ product, method: source.methods?.[product.product_id] || '' })));
+  const candidates = sources.filter(source => source.runId === runId).flatMap(source =>
+    source.products.map(product => ({
+      product,
+      method: source.methods?.[product.product_id] || '',
+      requestId: source.requestIds?.[product.product_id] ?? source.recRequestId ?? undefined,
+      position: source.positions?.[product.product_id],
+    })),
+  );
   candidates.sort((a, b) => (methodPriority[a.method] ?? 99) - (methodPriority[b.method] ?? 99));
-  const groups = new Map<string, Product[]>();
+  const groups = new Map<string, { product: Product; requestId?: string; position?: number }[]>();
   const seen = new Set(blocked);
-  for (const { product, method } of candidates) {
-    if (!method || seen.has(product.product_id)) continue;
-    seen.add(product.product_id);
-    if (!groups.has(method)) groups.set(method, []);
-    groups.get(method)!.push(product);
+  for (const item of candidates) {
+    if (!item.method || seen.has(item.product.product_id)) continue;
+    seen.add(item.product.product_id);
+    if (!groups.has(item.method)) groups.set(item.method, []);
+    groups.get(item.method)!.push({ product: item.product, requestId: item.requestId, position: item.position });
   }
   const products: Product[] = [];
   const methods: Record<string, string> = {};
+  const requestIds: Record<string, string> = {};
+  const positions: Record<string, number> = {};
   while (products.length < limit) {
     let added = false;
     for (const [method, group] of groups) {
-      const product = group.shift();
-      if (!product) continue;
-      products.push(product);
-      methods[product.product_id] = method;
+      const entry = group.shift();
+      if (!entry) continue;
+      products.push(entry.product);
+      methods[entry.product.product_id] = method;
+      if (entry.requestId) requestIds[entry.product.product_id] = entry.requestId;
+      if (entry.position !== undefined) positions[entry.product.product_id] = entry.position;
       added = true;
       if (products.length === limit) break;
     }
     if (!added) break;
   }
-  return { runId, products, methods };
+  return { runId, products, methods, requestIds, positions };
 }
 
 function hash(text: string) {

@@ -4,7 +4,13 @@ $pidFile = Join-Path $repoRoot '.stream_pids'
 $stopFile = Join-Path $repoRoot '.stream_stop'
 if (-not (Test-Path -LiteralPath $pidFile)) { return }
 try {
-    $metadata = Get-Content -Raw -LiteralPath $pidFile | ConvertFrom-Json
+    # PowerShell 7 converts ISO timestamps to DateTime unless told to retain strings.
+    $rawMetadata = Get-Content -Raw -LiteralPath $pidFile
+    $metadata = if ($PSVersionTable.PSVersion.Major -ge 7) {
+        $rawMetadata | ConvertFrom-Json -DateKind String
+    } else {
+        $rawMetadata | ConvertFrom-Json
+    }
 } catch {
     $legacy = @(Get-Content -LiteralPath $pidFile)
     foreach ($entry in $legacy) {
@@ -21,7 +27,12 @@ try {
 }
 $process = Get-Process -Id $metadata.pid -ErrorAction SilentlyContinue
 if ($process) {
-    $sameStart = $process.StartTime.ToUniversalTime().ToString('o') -eq $metadata.start_time
+    $recordedStart = [datetime]::Parse(
+        [string]$metadata.start_time,
+        [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::RoundtripKind
+    ).ToUniversalTime()
+    $sameStart = [math]::Abs(($process.StartTime.ToUniversalTime() - $recordedStart).TotalMilliseconds) -lt 1
     $samePath = $process.Path -eq $metadata.executable
     if (-not ($sameStart -and $samePath)) {
         throw 'PID belongs to a different process. Worker was not stopped.'

@@ -17,6 +17,7 @@ from recommender.config import get_settings
 from recommender.ingestion.synthetic import load_catalog
 from recommender.ingestion.users import load_users, validate_user_interests
 from recommender.schemas import Event, Product, UserProfile
+from recommender.streaming.bundles import companion_candidates
 
 
 def generate_stream(
@@ -50,6 +51,7 @@ def generate_stream(
     for product in sorted(products, key=lambda p: p.product_id):
         groups[product.category_id].append(product.product_id)
     categories = sorted(groups)
+    companions = {p.product_id: companion_candidates(p, products) for p in products}
     sequence = 0
     while True:
         user = rng.choice(users)
@@ -71,11 +73,9 @@ def generate_stream(
                 group = groups[category]
                 index = rng.randrange(len(group))
                 product_id = group[index]
-                if slot == 0 and len(group) > 1:
-                    # Cặp cố định trong cùng nhóm tạo đồng xuất hiện có thể học được.
-                    # Đây là mô phỏng mua cùng, không khẳng định tương thích kỹ thuật.
-                    partner = index + 1 if index % 2 == 0 else index - 1
-                    companion_id = group[partner] if partner < len(group) else group[0]
+                if slot == 0 and companions[product_id] and rng.random() < 0.65:
+                    # Stable pair frequency makes the synthetic pattern learnable.
+                    companion_id = companions[product_id][0]
             depth = rng.choices((1, 2, 3), weights=(0.55, 0.30, 0.15))[0]
             if slot < 2 and companion_id is not None:
                 depth = max(2, depth)

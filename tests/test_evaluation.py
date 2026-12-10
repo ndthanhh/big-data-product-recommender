@@ -9,11 +9,19 @@ import numpy as np
 import pytest
 
 from recommender.evaluation.metrics import (
+    average_precision_at_k,
     catalog_coverage,
     evaluate_lists,
+    evaluate_purchase_hits,
+    f1_score,
     intra_list_diversity,
+    mrr_at_k,
     ndcg_at_k,
+    novelty_at_k,
+    popularity_bias_at_k,
+    precision_at_k,
     recall_at_k,
+    serendipity_at_k,
 )
 from recommender.evaluation.split import SplitConfig, split_events
 
@@ -63,14 +71,80 @@ def test_evaluate_lists_macro_average_and_user_set() -> None:
     relevance = {"u1": {"p2", "p4"}, "u2": {"p1"}, "u3": set()}  # loại u3
     recs = {"u1": ["p2", "p3", "p4"]}  # u2 không có danh sách -> điểm 0
     vectors = {p: np.eye(4)[i] for i, p in enumerate(["p1", "p2", "p3", "p4"])}
-    out = evaluate_lists(recs, relevance, vectors, catalog_size=5)
+    probs = {"p1": 0.4, "p2": 0.25, "p3": 0.25, "p4": 0.1}
+    out = evaluate_lists(
+        recs,
+        relevance,
+        vectors,
+        catalog_size=5,
+        item_probs=probs,
+        popular_top_k={"p1", "p2"},
+    )
     assert out["users"] == 2 and out["labels"] == 3
+    assert out["hit_users"] == 1
+    assert out["hit_rate_at_10"] == pytest.approx(0.5, abs=TOL)
+    assert out["hit_items"] == 2
+    assert out["hit_distinct_items"] == 2
+    assert out["precision_at_10"] == pytest.approx(0.1, abs=TOL)
     assert out["recall_at_10"] == pytest.approx(0.5, abs=TOL)
+    assert out["f1_at_10"] == pytest.approx(f1_score(0.2, 1.0) / 2, abs=TOL)
+    assert out["mrr_at_10"] == pytest.approx(0.5, abs=TOL)
+    assert out["map_at_10"] == pytest.approx(((1.0 + 2 / 3) / 2) / 2, abs=TOL)
     assert out["ndcg_at_10"] == pytest.approx(0.919720789 / 2, abs=TOL)
+    assert out["novelty"] == pytest.approx(
+        novelty_at_k(["p2", "p3", "p4"], probs, 10), abs=TOL
+    )
+    assert out["popularity_bias"] == pytest.approx(
+        popularity_bias_at_k(["p2", "p3", "p4"], probs, 10), abs=TOL
+    )
+    assert out["serendipity"] == pytest.approx(
+        serendipity_at_k(["p2", "p3", "p4"], {"p2", "p4"}, {"p1", "p2"}, 10) / 2,
+        abs=TOL,
+    )
+    assert precision_at_k(["p2", "p3", "p4"], {"p2", "p4"}, 10) == pytest.approx(0.2, abs=TOL)
+    assert mrr_at_k(["p3", "p4"], {"p2", "p4"}, 10) == pytest.approx(0.5, abs=TOL)
+    assert average_precision_at_k(["p2", "p3", "p4"], {"p2", "p4"}, 10) == pytest.approx(
+        (1.0 + 2 / 3) / 2, abs=TOL
+    )
     assert out["ild"] == pytest.approx(1.0, abs=TOL) and out["ild_users"] == 1
     assert out["coverage"] == pytest.approx(3 / 5, abs=TOL)
     empty = evaluate_lists({}, {"u": set()}, vectors, catalog_size=5)
     assert empty["recall_at_10"] is None and empty["coverage"] is None
+    assert empty["hit_rate_at_10"] is None and empty["hit_users"] == 0 and empty["hit_items"] == 0
+
+
+def test_evaluate_purchase_hits_and_gmv() -> None:
+    recs = {"u1": ["p2", "p3", "p4"], "u2": ["p5"]}
+    purchase_rel = {"u1": {"p2", "p4"}, "u2": {"p1"}, "u3": set()}
+    prices = {"p1": 100.0, "p2": 40.0, "p4": 60.0}
+    out = evaluate_purchase_hits(recs, purchase_rel, prices, k=10)
+    assert out == {
+        "purchase_users": 2,
+        "purchase_hit_users": 1,
+        "purchase_hit_rate_at_10": pytest.approx(0.5, abs=TOL),
+        "purchase_items": 3,
+        "purchase_hit_items": 2,
+        "purchase_item_hit_rate_at_10": pytest.approx(2 / 3, abs=TOL),
+        "purchase_hit_distinct_items": 2,
+        "purchase_total_gmv_usd": 200.0,
+        "purchase_hit_gmv_usd": 100.0,
+        "purchase_gmv_hit_rate_at_10": pytest.approx(0.5, abs=TOL),
+    }
+    combined = evaluate_lists(
+        recs,
+        purchase_rel,
+        {"p1": np.eye(4)[0], "p2": np.eye(4)[1], "p3": np.eye(4)[2], "p4": np.eye(4)[3]},
+        catalog_size=5,
+        purchase_relevance=purchase_rel,
+        prices=prices,
+    )
+    assert combined["purchase_hit_users"] == 1
+    assert combined["purchase_hit_items"] == 2
+    assert combined["purchase_hit_gmv_usd"] == 100.0
+    empty = evaluate_purchase_hits(recs, {"u": set()}, prices)
+    assert empty["purchase_users"] == 0
+    assert empty["purchase_hit_rate_at_10"] is None
+    assert empty["purchase_gmv_hit_rate_at_10"] is None
 
 
 def _ev(n: int, at: str, **kw: object) -> tuple:

@@ -40,3 +40,9 @@ frontend/node_modules/
 frontend/dist/
 frontend/.vite/
 frontend/coverage/
+
+# Báo cáo Word/PDF cục bộ và file phụ hệ điều hành
+*.docx
+*.pdf
+desktop.ini
+Thumbs.db
